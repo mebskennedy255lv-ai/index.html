@@ -1,0 +1,1985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pocket Pong</title>
+<meta name="claude:search" content="A first-person 3D ping pong game for phones in a glossy Frutiger Aero style: a glass table over a lagoon with bubbles and tropical fish, against a floating paddle. Slide to move, flick to smash or curve. Also has 8-ball and a Rock stage bass rhythm game in a neon night city. Table tennis scoring to 11 on easy, medium or hard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;800&display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --ink: #06345c; }
+  html, body {
+    height: 100%; overflow: hidden; background: #1f8fe6; color: var(--ink);
+    font-family: "Open Sans", "Segoe UI", -apple-system, system-ui, sans-serif;
+    touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [hidden] { display: none !important; }
+  #bg, #scene { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+  #clouds { position: fixed; top: 0; left: 0; width: 200%; animation: drift 110s linear infinite; }
+  @keyframes drift { to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { #clouds { animation: none; } }
+
+  .glass {
+    background: linear-gradient(180deg, rgba(255,255,255,.86), rgba(255,255,255,.64) 48%, rgba(205,240,255,.54) 52%, rgba(255,255,255,.72));
+    border: 1px solid rgba(255,255,255,.95);
+    box-shadow: 0 8px 24px rgba(0,45,95,.28), inset 0 1px 0 #fff, inset 0 -8px 18px rgba(120,220,255,.35);
+    -webkit-backdrop-filter: blur(10px) saturate(1.5); backdrop-filter: blur(10px) saturate(1.5);
+  }
+  /* Gel buttons: a hard colour break at the middle and a bright cap on top */
+  .gel {
+    position: relative; isolation: isolate; cursor: pointer;
+    font: inherit; font-weight: 800; color: #fff; border-radius: 999px;
+    border: 1px solid rgba(0,62,110,.55);
+    background: linear-gradient(180deg, #8fdcff 0%, #2aa3e3 49%, #0a76bb 50%, #3bbcee 100%);
+    box-shadow: 0 4px 10px rgba(0,55,100,.35), inset 0 -3px 8px rgba(255,255,255,.4);
+    text-shadow: 0 1px 2px rgba(0,30,60,.85);
+  }
+  .gel::before {
+    content: ""; position: absolute; z-index: -1; left: 9%; right: 9%; top: 2px; height: 40%;
+    border-radius: 999px; background: linear-gradient(rgba(255,255,255,.85), rgba(255,255,255,.1));
+  }
+  .gel:active { transform: translateY(1px); filter: brightness(1.12); }
+  .gel:disabled { filter: grayscale(.6); cursor: default; }
+  .gel.green { background: linear-gradient(180deg, #b6f36a 0%, #55b512 49%, #348c03 50%, #72c81f 100%); border-color: #235c03; text-shadow: 0 1px 3px rgba(15,45,0,.9); }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+  #hud {
+    position: fixed; z-index: 3; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 10px) 0 calc(env(safe-area-inset-left) + 10px);
+  }
+  .score { display: flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px; font-weight: 600; font-size: 14px; }
+  .score b {
+    min-width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 19px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+    background: radial-gradient(circle at 50% 16%, #fff 0 5%, #86d92c 34%, #338506 100%);
+  }
+  .score.cpu b { background: radial-gradient(circle at 50% 16%, #fff 0 5%, #ff9d1f 34%, #ae4e00 100%); }
+  .score span { padding: 0 6px; }
+  /* A small ping pong ball marks whoever is serving */
+  .score::after { content: ""; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; visibility: hidden;
+    background: radial-gradient(circle at 35% 30%, #fff 30%, #ffb347); box-shadow: 0 0 0 1px rgba(0,50,90,.4); }
+  .score.cpu::after { order: -1; margin: 0 0 0 6px; }
+  .score.serving::after { visibility: visible; }
+  .tools { display: flex; gap: 8px; }
+  .tools button { width: 44px; height: 44px; display: grid; place-items: center; }
+  .tools svg { width: 20px; height: 20px; fill: #fff; filter: drop-shadow(0 1px 1px rgba(0,40,75,.8)); }
+  #soundBtn[aria-pressed="false"] .waves { display: none; }
+  #soundBtn[aria-pressed="true"] .cross { display: none; }
+
+  .pill { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); white-space: nowrap; border-radius: 999px; pointer-events: none; font-weight: 800; }
+  #rally { top: calc(env(safe-area-inset-top) + 66px); padding: 3px 14px; font-size: 14px; }
+  #hint { bottom: calc(env(safe-area-inset-bottom) + 8px); padding: 6px 16px; font-size: 14px; }
+  #toast { top: 39%; padding: 8px 22px; font-size: 20px; opacity: 0; transition: opacity .18s; }
+  #toast.show { opacity: 1; }
+
+  #menuLayer {
+    position: fixed; z-index: 1; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 10px;
+    padding: calc(env(safe-area-inset-top) + 82px) 14px calc(env(safe-area-inset-bottom) + 14px);
+  }
+  h1 {
+    font-size: clamp(34px, 11vw, 52px); line-height: 1.1; font-weight: 800; letter-spacing: -1px; color: #fff; text-align: center;
+    text-shadow: 0 1px 0 #0d6fb5, 0 2px 0 #0d6fb5, 0 4px 14px rgba(0,50,110,.65), 0 0 22px rgba(0,150,230,.6);
+  }
+  #menu { width: 100%; max-width: 350px; min-height: 0; overflow: auto; border-radius: 24px; padding: 14px 14px 16px; text-align: center; touch-action: pan-y; }
+  #message { margin: 0 0 12px; font-size: 14px; line-height: 1.45; font-weight: 600; }
+  .games { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .games button { min-height: 44px; font-size: 15px; }
+  .games button[aria-pressed="false"], .levels button[aria-pressed="false"] { text-shadow: 0 1px 0 #fff; }
+  .games button[aria-pressed="false"] { color: var(--ink); background: linear-gradient(180deg, #fff 0%, #e4f6ff 49%, #c4e9fb 50%, #e9f9ff 100%); }
+  .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .levels button { min-height: 44px; font-size: 15px; }
+  .levels button[aria-pressed="false"] {
+    color: var(--ink); text-shadow: 0 1px 0 #fff;
+    background: linear-gradient(180deg, #fff 0%, #e4f6ff 49%, #c4e9fb 50%, #e9f9ff 100%);
+  }
+  #play { width: 100%; min-height: 54px; font-size: 22px; }
+  #restart { margin-top: 10px; min-height: 44px; padding: 0 22px; font-size: 15px; }
+  @media (max-height: 520px) {
+    #menuLayer { padding-top: calc(env(safe-area-inset-top) + 62px); }
+    h1 { display: none; }
+    #menuLayer { justify-content: flex-end; }
+  }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="clouds"></canvas>
+<canvas id="scene" aria-label="First-person ping pong table"></canvas>
+
+<div id="hud">
+  <div class="score glass" id="youPill"><b id="youScore">0</b><span>You</span></div>
+  <div class="tools">
+    <button class="gel" id="soundBtn" aria-label="Sound" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 9v6h4l6 5V4L7 9H3z"/>
+        <path class="waves" d="M15.5 8.2a5 5 0 0 1 0 7.6l-1.2-1.6a3 3 0 0 0 0-4.4zM18 5a9 9 0 0 1 0 14l-1.2-1.6a7 7 0 0 0 0-10.8z"/>
+        <path class="cross" d="M15 9.4 16.4 8l2.1 2.1L20.6 8 22 9.4 19.9 11.5 22 13.6 20.6 15l-2.1-2.1-2.1 2.1-1.4-1.4 2.1-2.1z"/>
+      </svg>
+    </button>
+    <button class="gel" id="pauseBtn" aria-label="Pause" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.5"/></svg>
+    </button>
+  </div>
+  <div class="score cpu glass" id="cpuPill"><span>CPU</span><b id="cpuScore">0</b></div>
+</div>
+
+<div id="rally" class="pill glass" hidden></div>
+<div id="toast" class="pill glass" role="status"></div>
+<div id="hint" class="pill glass" hidden></div>
+
+<div id="menuLayer">
+  <h1 id="title">Pocket Pong</h1>
+  <main id="menu" class="glass">
+    <p id="message">Loading the lagoon…</p>
+    <div class="games" role="group" aria-label="Game">
+      <button class="gel" data-game="pong" aria-pressed="true">Ping pong</button>
+      <button class="gel" data-game="pool" aria-pressed="false">8-ball</button>
+      <button class="gel" id="bandBtn">Rock stage</button>
+    </div>
+    <div class="levels" role="group" aria-label="Difficulty">
+      <button class="gel" data-level="easy">Easy</button>
+      <button class="gel" data-level="medium">Medium</button>
+      <button class="gel" data-level="hard">Hard</button>
+    </div>
+    <button class="gel green" id="play" disabled>Loading…</button>
+    <button class="gel" id="restart" hidden>Start over</button>
+  </main>
+</div>
+
+<!-- ===================== GAME RULES AND PHYSICS (no graphics here) ===================== -->
+<script>
+'use strict';
+// ---------- Real table tennis sizes, in metres. The table surface is at height 0 ----------
+const TABLE_W = 0.7625, TABLE_L = 1.37;        // half width, half length
+const NET_H = 0.1525, BALL_R = 0.02;
+const PLANE = 1.55;                            // how far from the net each paddle plays
+const G = 6;                                   // softer than real gravity, so a phone player can follow it
+const WIN_SCORE = 11;                          // win by 2, serve changes every 2 points
+
+// ---------- Settings: change these to tweak the game ----------
+const LEVELS = {
+  //        ball speed, your reach, CPU: reach, speed, delay, aim error, shot time
+  easy:   { tempo: 0.8,  reach: 0.22, cpuReach: 0.17, speed: 1.2, react: 0.22, error: 0.2,   time: 0.92, curve: 0 },
+  medium: { tempo: 0.98, reach: 0.18, cpuReach: 0.17, speed: 1.8, react: 0.15, error: 0.18,  time: 0.78, curve: 0.15 },
+  hard:   { tempo: 1.15, reach: 0.15, cpuReach: 0.17, speed: 2.7, react: 0.09, error: 0.165, time: 0.66, curve: 0.35 },
+};
+
+const $ = id => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const toward = (from, to, step) => from + clamp(to - from, -step, step);
+const rand = (a, b) => a + Math.random() * (b - a);
+const other = who => who === 'you' ? 'cpu' : 'you';
+const side = who => who === 'you' ? 1 : -1;    // +z is your end
+
+const game = {
+  level: 'medium',
+  mode: 'menu',                                // menu | playing | paused | over
+  ready: false,                                // true once the 3D view has loaded
+  score: { you: 0, cpu: 0 },
+  server: 'you',
+  you: { x: 0, y: 0.22, goalX: 0, goalY: 0.22 },
+  cpu: { x: 0, y: 0.25, goalX: 0, goalY: 0.25, wait: 0 },
+  ball: { x: 0, y: 0.25, z: PLANE, vx: 0, vy: 0, vz: 0, ax: 0, live: false },
+  serveTimer: 1.2, holdTimer: 0, endTimer: 0, rally: 0, keyDir: 0,
+  predict: null,                               // where the ball will bounce and arrive
+  events: [],                                  // things for the 3D view to animate
+};
+
+// ---------- Ball flight ----------
+function flight(b, h) {
+  b.vx += b.ax * h;
+  b.vy -= G * h;
+  b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
+  if (b.y > BALL_R || b.vy >= 0 || Math.abs(b.x) > TABLE_W + BALL_R || Math.abs(b.z) > TABLE_L + BALL_R) return false;
+  if (b.y < -0.06) return false;               // already below the table edge
+  b.y = BALL_R;
+  if (b.serve) {                               // a serve bounces on your own side first
+    const { x, z, time } = b.serve;
+    b.vx = (x - b.x) / time; b.vz = (z - b.z) / time; b.vy = G * time / 2;
+    b.serve = null;
+  } else {
+    b.vy = clamp(-b.vy * 0.86, 1.5, 2.5);
+    b.vx *= 0.9; b.ax *= 0.4;
+    if (b.z * side(b.last) < 0) b.landed = true;
+  }
+  return true;
+}
+
+// Run a copy of the ball forward to see where it bounces and where the receiver meets it
+function forecast() {
+  const b = { ...game.ball }, goal = -side(b.last) * PLANE;
+  let bounce = null;
+  for (let t = 0; t < 4; t += 1 / 240) {
+    if (flight(b, 1 / 240) && b.landed && !bounce) bounce = { x: b.x, z: b.z };
+    if ((goal - b.z) * -side(b.last) <= 0) return { bounce, x: b.x, y: b.y, time: t };
+  }
+  return { bounce, x: b.x, y: b.y, time: 4 };
+}
+
+// Aim at a spot on the table: work out the velocity that lands there and clears the net
+function launch(who, toX, toZ, time, curve) {
+  const b = game.ball;
+  const fromX = b.x, fromY = b.y, fromZ = b.z;
+  for (let tries = 0; ; tries++) {
+    b.x = fromX; b.y = fromY; b.z = fromZ;
+    b.ax = curve;
+    b.vx = (toX - fromX - 0.5 * curve * time * time) / time;
+    b.vz = (toZ - fromZ) / time;
+    b.vy = (BALL_R - fromY + 0.5 * G * time * time) / time;
+    const atNet = -fromZ / b.vz;
+    const height = fromY + b.vy * atNet - 0.5 * G * atNet * atNet;
+    if (height > NET_H + BALL_R + 0.035 || tries > 25) break;
+    time += 0.03;
+  }
+  Object.assign(b, { last: who, live: true, landed: false, passed: false, serve: null });
+}
+
+function afterStroke(who) {
+  let f = forecast();
+  for (let i = 0; i < 6 && Math.abs(f.x) > 0.8; i++) {   // never send it off the side of the screen
+    game.ball.vx *= 0.85; game.ball.ax *= 0.7;
+    f = forecast();
+  }
+  game.predict = f;
+  const level = LEVELS[game.level];
+  if (who === 'you') {                          // the CPU reads your shot, imperfectly
+    const b = game.ball;
+    const trouble = level.error + b.power * 0.09 + Math.abs(b.ax) * 0.035 + Math.min(game.rally, 20) * 0.004;
+    const angle = rand(0, Math.PI * 2), miss = trouble * Math.sqrt(Math.random());
+    game.cpu.goalX = f.x + Math.cos(angle) * miss;
+    game.cpu.goalY = f.y + Math.sin(angle) * miss;
+    game.cpu.wait = level.react;
+  } else {                                      // your paddle finds the height; you find the side
+    game.you.goalY = clamp(f.y, 0.04, 0.6);
+    game.demoError = rand(-0.08, 0.08);
+  }
+}
+
+// ---------- Strokes ----------
+const finger = [];                              // recent finger positions, for flicks
+function flick() {
+  const a = finger[0], b = finger[finger.length - 1];
+  if (!a || a === b || performance.now() - b.t > 90) return { x: 0, y: 0 };
+  const dt = Math.max(0.03, (b.t - a.t) / 1000);
+  return { x: (b.x - a.x) / dt, y: (a.y - b.y) / dt };   // screens per second, up is positive
+}
+
+function yourStroke() {
+  const b = game.ball, level = LEVELS[game.level], live = game.mode === 'playing';
+  const f = live ? flick() : { x: 0, y: 0 };
+  const offset = clamp((b.x - game.you.x) / level.reach, -1, 1);
+  const power = clamp((f.y - 0.25) / 1.2, 0, 1);
+  const toX = live ? clamp(offset * 0.35 + clamp(f.x, -2, 2) * 0.22, -0.66, 0.66) : rand(-0.5, 0.5);
+  const curve = Math.abs(f.x) > 1.2 ? clamp(-f.x * 0.8, -2, 2) : 0;
+  const smash = power > 0.7;
+  b.power = power;
+  game.rally++;
+  launch('you', toX, -(0.7 + 0.45 * power), 0.8 - 0.34 * power, curve);
+  afterStroke('you');
+  game.events.push({ type: 'hit', who: 'you', x: b.x, y: b.y, z: b.z, power });
+  sound.hit(smash ? 1.35 : 1);
+  if (live && smash) toast('Smash!', 600);
+  else if (live && curve) toast('Curve!', 600);
+}
+
+function cpuStroke() {
+  const b = game.ball, level = LEVELS[game.level];
+  let toX = rand(-0.55, 0.55);
+  if (game.level === 'hard' && Math.random() < 0.7) toX = -Math.sign(game.you.x || 1) * rand(0.3, 0.62);
+  const curve = Math.random() < level.curve ? (Math.random() < 0.5 ? -1 : 1) * rand(0.7, 1.4) : 0;
+  b.power = 0;
+  game.rally++;
+  launch('cpu', toX, rand(0.7, 1.1), level.time + rand(-0.05, 0.05), curve);
+  afterStroke('cpu');
+  game.events.push({ type: 'hit', who: 'cpu', x: b.x, y: b.y, z: b.z, power: 0 });
+  sound.hit(0.8);
+}
+
+function serve() {
+  const who = game.server, b = game.ball, mine = who === 'you';
+  const f = mine && game.mode === 'playing' ? flick() : { x: 0, y: 0 };
+  const toX = mine ? clamp(-game.you.x * 0.35 + clamp(f.x, -2, 2) * 0.22 + rand(-0.12, 0.12), -0.6, 0.6) : rand(-0.5, 0.5);
+  const s = side(who);
+  Object.assign(b, { last: who, live: true, landed: false, passed: false, power: 0, ax: 0 });
+  const first = { x: b.x * 0.6 + toX * 0.2, z: s * 0.75 }, time = 0.34;
+  b.vx = (first.x - b.x) / time;
+  b.vz = (first.z - b.z) / time;
+  b.vy = (BALL_R - b.y + 0.5 * G * time * time) / time;
+  b.serve = { x: toX, z: -s * 0.85, time: 0.62 };
+  game.rally = 1;
+  afterStroke(who);
+  game.events.push({ type: 'hit', who, x: b.x, y: b.y, z: b.z, power: 0 });
+  sound.hit(0.9);
+  $('hint').hidden = true;
+}
+
+// ---------- Points and serving (real scoring) ----------
+function serverFor({ you, cpu }) {
+  const turns = you >= 10 && cpu >= 10 ? you + cpu : Math.floor((you + cpu) / 2);
+  return turns % 2 === 0 ? 'you' : 'cpu';
+}
+
+function setupServe(delay = 1.1) {
+  Object.assign(game.ball, { live: false, vx: 0, vy: 0, vz: 0, ax: 0, serve: null, passed: false });
+  game.serveTimer = delay;
+  game.predict = null;
+  game.rally = 0;
+  game.you.goalY = 0.22;
+  holdBall();
+}
+
+function holdBall() {                           // the ball floats by the server's paddle
+  const who = game.server, p = game[who], b = game.ball;
+  b.x = clamp(p.x, -0.7, 0.7); b.y = Math.max(p.y, 0.22) + 0.02; b.z = side(who) * (PLANE - 0.1);
+}
+
+function point(winner) {
+  const b = game.ball;
+  game.events.push({ type: 'point', who: winner, x: b.x, y: b.y, z: b.z });
+  if (game.mode !== 'playing') { game.server = Math.random() < 0.5 ? 'you' : 'cpu'; setupServe(); return; }
+
+  const score = game.score;
+  score[winner]++;
+  const over = score[winner] >= WIN_SCORE && score[winner] - score[other(winner)] >= 2;
+  game.server = serverFor(score);
+  updateHud();
+  winner === 'you' ? sound.win() : sound.lose();
+  if (over) {
+    game.mode = 'over';
+    game.server = 'you';
+    setupServe(2);
+    renderMenu();
+    return;
+  }
+  const deuce = score.you >= 10 && score.you === score.cpu;
+  const matchPoint = Math.max(score.you, score.cpu) >= 10 && score.you !== score.cpu;
+  toast(deuce ? 'Deuce' : matchPoint ? (score.you > score.cpu ? 'Game point to you' : 'Game point to CPU')
+    : winner === 'you' ? 'Your point!' : 'CPU’s point', 1200);
+  setupServe(1.4);
+}
+
+// ---------- One slice of time ----------
+function meet(who) {                            // is the ball at this paddle right now?
+  const b = game.ball, p = game[who], s = side(who), level = LEVELS[game.level];
+  const depth = (b.z - s * PLANE) * s;          // positive once it is past the paddle's plane
+  if (b.last === who || !b.landed || b.passed || depth < -0.05) return;
+  const reach = who === 'you' ? level.reach : level.cpuReach;
+  if (depth <= 0.2 && Math.hypot(b.x - p.x, b.y - p.y) <= reach) {
+    who === 'you' ? yourStroke() : cpuStroke();
+  } else if (depth > 0.2) {
+    b.passed = true;
+  }
+}
+
+function movePaddles(dt) {
+  const { you, cpu, ball } = game, level = LEVELS[game.level];
+  if (game.mode !== 'playing') {                // demo rally behind the menu
+    const incoming = ball.live && ball.last === 'cpu' && game.predict;
+    you.goalX = incoming ? game.predict.x + (game.demoError || 0) : 0;
+  } else if (game.keyDir) {
+    you.goalX = clamp(you.goalX + game.keyDir * 1.8 * dt, -1, 1);
+  }
+  you.x = toward(you.x, you.goalX, 14 * dt);
+  you.y = toward(you.y, you.goalY, 2.2 * dt);
+
+  const chasing = ball.live && ball.last === 'you';
+  if (cpu.wait > 0) cpu.wait -= dt;
+  else {
+    const gx = chasing ? clamp(cpu.goalX, -0.95, 0.95) : 0, gy = chasing ? clamp(cpu.goalY, 0.02, 0.7) : 0.25;
+    cpu.x = toward(cpu.x, gx, level.speed * dt);
+    cpu.y = toward(cpu.y, gy, level.speed * 0.8 * dt);
+  }
+}
+
+function tick(dt) {
+  if (game.mode === 'paused') return;
+  movePaddles(dt);
+  if (game.holdTimer > 0) { game.holdTimer -= dt; if (!game.ball.live) holdBall(); return; }
+
+  const b = game.ball;
+  if (!b.live) {
+    holdBall();
+    const yourTurn = game.server === 'you' && game.mode === 'playing';
+    if (yourTurn) {
+      $('hint').textContent = 'Tap to serve';
+      $('hint').hidden = false;
+    } else if ((game.serveTimer -= dt) <= 0) serve();
+    return;
+  }
+
+  // Small fixed slices keep bounces the same at 30, 60 or 120 frames a second
+  for (let left = dt * LEVELS[game.level].tempo; left > 0 && b.live; left -= 1 / 240) {
+    if (flight(b, Math.min(left, 1 / 240))) {
+      game.events.push({ type: 'bounce', x: b.x, z: b.z });
+      sound.bounce();
+    }
+    meet(b.last === 'you' ? 'cpu' : 'you');
+    if (Math.abs(b.z) > 2.15 || b.y < -0.7 || Math.abs(b.x) > 1.6) point(b.landed ? b.last : other(b.last));
+  }
+}
+
+// ---------- Sound (made in code, no audio files) ----------
+let audio = null, soundOn = true;
+try { soundOn = localStorage.getItem('pong-sound') !== 'off'; } catch (e) {}
+
+function unlockAudio() {                        // iPhone only allows sound after a tap
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch (e) {}
+}
+function tone(from, to, length, delay = 0, volume = 0.12, type = 'sine') {
+  if (!soundOn || !audio || game.mode === 'menu') return;
+  const t = audio.currentTime + delay;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.exponentialRampToValueAtTime(to, t + length);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(volume, t + 0.004);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + length + 0.02);
+}
+const sound = {
+  hit: pitch => { tone(720 * pitch, 380 * pitch, 0.07, 0, 0.22, 'triangle'); tone(2100 * pitch, 900, 0.025, 0, 0.08, 'square'); },
+  bounce: () => tone(1500, 1100, 0.045, 0, 0.11),
+  win: () => [659, 880, 1175].forEach((f, i) => tone(f, f * 1.004, 0.3, 0.12 + i * 0.08, 0.08)),
+  lose: () => [392, 294].forEach((f, i) => tone(f, f * 0.995, 0.3, 0.12 + i * 0.11, 0.08)),
+};
+
+// ---------- Screens and controls ----------
+function updateHud() {
+  $('youScore').textContent = game.score.you;
+  $('cpuScore').textContent = game.score.cpu;
+  $('youPill').classList.toggle('serving', game.server === 'you');
+  $('cpuPill').classList.toggle('serving', game.server === 'cpu');
+}
+
+let toastTimer = 0;
+function toast(text, ms = 900) {
+  if (game.mode !== 'playing') return;
+  $('toast').textContent = text;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms);
+}
+
+function renderMenu() {
+  const { mode, score } = game;
+  const points = `You ${score.you}, CPU ${score.cpu}`;
+  $('menuLayer').hidden = mode === 'playing';
+  $('pauseBtn').disabled = mode !== 'playing';
+  $('restart').hidden = mode !== 'paused';
+  if (mode !== 'playing') { $('hint').hidden = true; $('rally').hidden = true; $('toast').classList.remove('show'); }
+  if (!game.ready) return;
+  $('title').textContent = mode === 'paused' ? 'Paused'
+    : mode === 'over' ? (score.you > score.cpu ? 'You win!' : 'CPU wins') : 'Pocket Pong';
+  $('message').textContent = mode === 'paused' ? points
+    : mode === 'over' ? `Final score: ${points}`
+    : `Slide to move your paddle. Flick up to smash, flick sideways to curve. First to ${WIN_SCORE}, win by 2.`;
+  $('play').textContent = mode === 'paused' ? 'Resume' : mode === 'over' ? 'Play again' : 'Play';
+  $('play').disabled = false;
+}
+
+function startMatch() {
+  Object.assign(game, { score: { you: 0, cpu: 0 }, server: 'you', mode: 'playing', holdTimer: 0.3 });
+  game.you.x = game.you.goalX = game.cpu.x = 0;
+  game.events.length = 0;
+  updateHud();
+  setupServe();
+  renderMenu();
+}
+function resume() {
+  game.mode = 'playing';
+  game.holdTimer = 0.9;
+  updateHud();
+  renderMenu();
+  toast('Get ready');
+}
+function pause() {
+  if (game.mode !== 'playing') return;
+  game.mode = 'paused';
+  game.keyDir = 0;
+  finger.length = 0;
+  renderMenu();
+}
+
+function setLevel(name) {
+  game.level = LEVELS[name] ? name : 'medium';
+  document.querySelectorAll('[data-level]').forEach(b => b.setAttribute('aria-pressed', b.dataset.level === game.level));
+}
+document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => setLevel(b.dataset.level)));
+
+$('play').addEventListener('click', () => {
+  unlockAudio();
+  if (pool.on) return poolPlay(false);
+  game.mode === 'paused' ? resume() : startMatch();
+});
+$('restart').addEventListener('click', () => { unlockAudio(); pool.on ? poolPlay(true) : startMatch(); });
+$('pauseBtn').addEventListener('click', () => pool.on ? poolPause() : pause());
+$('soundBtn').addEventListener('click', () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem('pong-sound', soundOn ? 'on' : 'off'); } catch (e) {}
+  $('soundBtn').setAttribute('aria-pressed', soundOn);
+  unlockAudio();
+  music.sync();
+  if (soundOn && audio && game.mode !== 'menu') tone(520, 1040, 0.12);
+});
+$('soundBtn').setAttribute('aria-pressed', soundOn);
+
+let touch = null;                               // the finger now on the court
+function follow(e) {
+  const now = performance.now();
+  finger.push({ t: now, x: e.clientX / window.innerWidth, y: e.clientY / window.innerHeight });
+  while (finger.length > 2 && now - finger[0].t > 90) finger.shift();
+  if (game.toCourtX) game.you.goalX = clamp(game.toCourtX(e.clientX), -1, 1);
+}
+window.addEventListener('pointerdown', e => {
+  if (game.mode !== 'playing' || !e.isPrimary || e.target.closest?.('button')) return;
+  unlockAudio();
+  finger.length = 0;
+  touch = { t: performance.now(), x: e.clientX, y: e.clientY };
+  follow(e);
+});
+window.addEventListener('pointermove', e => {
+  if (game.mode !== 'playing' || !e.isPrimary || (e.pointerType !== 'mouse' && !touch)) return;
+  follow(e);
+  if (game.server === 'you' && !game.ball.live && game.holdTimer <= 0 && flick().y > 1.1) serve();
+});
+window.addEventListener('pointerup', e => {
+  if (!e.isPrimary || !touch) return;
+  const tap = performance.now() - touch.t < 350 && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 16;
+  touch = null;
+  if (tap && game.mode === 'playing' && game.server === 'you' && !game.ball.live && game.holdTimer <= 0) {
+    finger.length = 0;
+    game.you.x = game.you.goalX;
+    holdBall();
+    serve();
+  }
+});
+window.addEventListener('pointercancel', () => { touch = null; });
+document.addEventListener('gesturestart', e => e.preventDefault());   // no pinch zoom
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') game.keyDir = -1;
+  if (e.key === 'ArrowRight') game.keyDir = 1;
+  if (e.key === 'Escape') pause();
+  if (e.key === ' ' && game.mode === 'playing' && game.server === 'you' && !game.ball.live) { e.preventDefault(); serve(); }
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') game.keyDir = 0;
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+// Keeps your match if the page is updated while open
+function restore(saved) {
+  setLevel(saved.level || 'medium');
+  if (saved.inMatch && saved.score) {
+    game.score = saved.score;
+    game.server = serverFor(saved.score);
+    game.mode = 'paused';
+    updateHud();
+    setupServe();
+  }
+  renderMenu();
+}
+window.claude?.hot?.snapshot?.(() => ({ level: game.level, score: game.score, inMatch: game.mode === 'playing' || game.mode === 'paused' }));
+window.claude?.hot?.ready ? window.claude.hot.ready(restore) : restore(window.claude?.hot?.data ?? {});
+updateHud();
+setupServe();
+</script>
+
+<script>
+'use strict';
+// ===================== LAGOON 8-BALL: rules, physics, music =====================
+const PW = 0.6, PL = 1.2, PR = 0.048, SINK = 0.098;
+const POCKETS = [-1, 1].flatMap(x => [-1, 0, 1].map(z => ({ x: x * PW, z: z * PL })));
+const pool = { on: false, mode: 'menu', balls: [], turn: 'you', group: { you: null, cpu: null }, moving: false, hand: false, breaking: true,
+  aim: -Math.PI / 2, power: 0, two: false, cue: { you: 0, cpu: 0 }, tally: { you: 0, cpu: 0 }, spin: { x: 0, y: 0 }, wait: 0, first: null, sunk: [], toTable: null };
+const CUES = [
+  { name: 'Lagoon', power: 1, aim: 1, spin: 1, col: ['#bffcff', '#12b5e8', '#0560a8'] },
+  { name: 'Solar', power: 1.22, aim: 0.6, spin: 0.8, col: ['#fff6a0', '#ff9d1f', '#e8361f'] },
+  { name: 'Pearl', power: 0.9, aim: 1.9, spin: 0.8, col: ['#ffffff', '#ffc2ec', '#9f9cff'] },
+  { name: 'Aurora', power: 0.95, aim: 0.9, spin: 1.7, col: ['#d8ff6a', '#1fe0a0', '#6b3fe0'] },
+];
+// Indexes 4 and 5 are each player's own build
+for (const who of ['you', 'cpu']) {
+  const mine = { name: 'Mine', power: 1.1, aim: 1.2, spin: 1.2, hue: who === 'you' ? '#ff2fa0' : '#19c94a' };
+  try { Object.assign(mine, JSON.parse(localStorage.getItem('pool-cue-' + who)) || {}); } catch (e) {}
+  mine.col = ['#ffffff', mine.hue, '#0a2a5a']; CUES.push(mine);
+}
+const LIMITS = { power: [0.8, 1.4], aim: [0.4, 2.2], spin: [0.5, 2] };
+const BALLCOL = ['#fff', '#ffc800', '#0b78ff', '#ff3b30', '#8b3fe8', '#ff7a00', '#17b53a', '#b8124f'];
+const topSpeed = () => 4.4 * CUES[pool.cue[pool.turn]].power;
+const who2 = w => pool.two ? (w === 'you' ? 'P1' : 'P2') : (w === 'you' ? 'You' : 'CPU');
+const kind = n => n === 8 ? 'eight' : n < 8 ? 'solids' : 'stripes';
+const liveBalls = () => pool.balls.filter(b => !b.out);
+const legal = (who, n) => { const g = pool.group[who]; if (!g) return n !== 8;
+  return liveBalls().some(b => b.n && kind(b.n) === g) ? kind(n) === g : n === 8; };
+const free = (x, z, me) => liveBalls().every(b => b === me || Math.hypot(b.x - x, b.z - z) > PR * 2.05);
+
+function rack() {
+  pool.tally = { you: 0, cpu: 0 };
+  const order = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
+  pool.balls = [{ n: 0, x: 0, z: PL * 0.5, vx: 0, vz: 0, out: false }];
+  for (let row = 0, i = 0; row < 5; row++) for (let k = 0; k <= row; k++)
+    pool.balls.push({ n: order[i++], x: (k - row / 2) * PR * 2.02, z: -PL * 0.42 - row * PR * 1.76, vx: 0, vz: 0, out: false });
+  Object.assign(pool, { turn: 'you', group: { you: null, cpu: null }, moving: false, hand: false, breaking: true, aim: -Math.PI / 2, power: 0 });
+}
+function strike(angle, speed) {
+  const c = pool.balls[0];
+  const human = pool.two || pool.turn === 'you';
+  const k = CUES[pool.cue[pool.turn]].spin;
+  c.top = human ? pool.spin.y * k : 0; c.side = human ? pool.spin.x * k : 0; pool.spin = { x: 0, y: 0 };
+  c.vx = Math.cos(angle) * speed; c.vz = Math.sin(angle) * speed;
+  Object.assign(pool, { moving: true, hand: false, first: null, sunk: [], power: 0 });
+  chime(180 + speed * 60, 0.09, 0.2, 'triangle');
+}
+function step(h) {
+  const list = liveBalls();
+  for (const b of list) {
+    const v = Math.hypot(b.vx, b.vz);
+    if (!v) continue;
+    const k = Math.max(0, v - (0.3 + v * 0.45) * h) / v;
+    b.vx *= k; b.vz *= k; b.x += b.vx * h; b.z += b.vz * h;
+    if (v * k < 0.012) b.vx = b.vz = 0;
+    if (POCKETS.some(p => Math.hypot(b.x - p.x, b.z - p.z) < SINK)) {
+      b.out = true; b.vx = b.vz = 0; pool.sunk.push(b.n);
+      [784, 1047, 1319].forEach((f, i) => chime(f, 0.3, 0.07, 'sine', i * 0.06));
+      continue;
+    }
+    for (const [a, va, max] of [['x', 'vx', PW - PR], ['z', 'vz', PL - PR]]) if (Math.abs(b[a]) > max) {
+      const s = Math.sign(b[a]), hard = Math.abs(b[va]);
+      b[a] = s * max; b[va] *= -0.82;
+      if (!b.n && b.side) { if (a === 'x') b.vz += s * b.side * hard * 0.5; else b.vx -= s * b.side * hard * 0.5; b.side *= 0.5; } chime(240, 0.05, Math.min(0.08, v * 0.04));
+    }
+  }
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i], b = list[j];
+    if (a.out || b.out) continue;
+    let dx = b.x - a.x, dz = b.z - a.z; const d = Math.hypot(dx, dz);
+    if (!d || d >= PR * 2) continue;
+    dx /= d; dz /= d;
+    const push = PR - d / 2, hit = (a.vx - b.vx) * dx + (a.vz - b.vz) * dz;
+    a.x -= dx * push; a.z -= dz * push; b.x += dx * push; b.z += dz * push;
+    if (hit <= 0) continue;
+    const j2 = hit * 0.975, first = !a.n && pool.first === null, ix = a.vx, iz = a.vz;
+    a.vx -= dx * j2; a.vz -= dz * j2; b.vx += dx * j2; b.vz += dz * j2;
+    if (first) { pool.first = b.n; a.vx += ix * a.top * 0.45; a.vz += iz * a.top * 0.45; a.top = 0; }
+    chime(1700 + Math.random() * 300, 0.035, Math.min(0.14, hit * 0.07));
+  }
+}
+function settle() {
+  const me = pool.turn, them = other(me), cue = pool.balls[0];
+  const scratch = pool.sunk.includes(0), objects = pool.sunk.filter(n => n);
+  // Legality is judged on the table as it was before this shot
+  const had = pool.group[me] && pool.balls.some(b => b.n && kind(b.n) === pool.group[me] && (!b.out || pool.sunk.includes(b.n)));
+  const okFirst = pool.first !== null && (!pool.group[me] ? pool.first !== 8 || pool.breaking : had ? kind(pool.first) === pool.group[me] : pool.first === 8);
+  const foul = scratch || !okFirst;
+  if (objects.includes(8)) {
+    if (pool.breaking) { const e = pool.balls.find(b => b.n === 8); e.out = false; e.x = 0; e.z = -PL * 0.42; while (!free(e.x, e.z, e)) e.z += 0.02; }
+    else return finish(!foul && pool.group[me] && !had ? me : them);
+  }
+  if (!pool.group[me] && !foul && !pool.breaking) {
+    const n = objects.find(n => n !== 8);
+    if (n) { pool.group[me] = kind(n); pool.group[them] = kind(n) === 'solids' ? 'stripes' : 'solids'; say(`${who2(me)}: ${kind(n)}`); }
+  }
+  if (!pool.group[me]) pool.tally[me] += objects.filter(n => n !== 8).length;
+  const again = !foul && objects.some(n => n !== 8 && (!pool.group[me] || kind(n) === pool.group[me]));
+  pool.breaking = false;
+  if (!again) pool.turn = them;
+  if (foul) {
+    Object.assign(cue, { out: false, x: 0, z: PL * 0.5, vx: 0, vz: 0 });
+    while (!free(cue.x, cue.z, cue)) cue.x = (Math.random() - 0.5) * PW;
+    pool.hand = true;
+    say(`${scratch ? 'Scratch' : 'Foul'}! ${who2(them)} has ball in hand`);
+  }
+  pool.wait = 1.1;
+  poolHud();
+}
+function finish(winner) {
+  pool.mode = 'over'; pool.winner = winner; poolHud();
+  [523, 659, 784, 1047].forEach((f, i) => chime(winner === 'you' ? f : f * 0.6, 0.6, 0.08, 'sine', i * 0.12));
+  poolMenu();
+}
+
+// ---------- CPU: ghost-ball aiming, with a little wobble by difficulty ----------
+function clearPath(ax, az, bx, bz, skip) {
+  const dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz || 1;
+  return liveBalls().every(b => { if (skip.includes(b)) return true;
+    const t = clamp(((b.x - ax) * dx + (b.z - az) * dz) / len, 0, 1);
+    return Math.hypot(b.x - ax - dx * t, b.z - az - dz * t) > PR * 1.95; });
+}
+function bestShot(cx, cz) {
+  const cue = pool.balls[0]; let best = null;
+  for (const b of liveBalls()) if (b.n && legal('cpu', b.n)) for (const p of POCKETS) {
+    const d2 = Math.hypot(p.x - b.x, p.z - b.z), ux = (p.x - b.x) / d2, uz = (p.z - b.z) / d2;
+    const gx = b.x - ux * PR * 2, gz = b.z - uz * PR * 2, d1 = Math.hypot(gx - cx, gz - cz) || 1;
+    const cut = ((gx - cx) * ux + (gz - cz) * uz) / d1;
+    if (cut < 0.3 || !clearPath(cx, cz, gx, gz, [cue, b]) || !clearPath(b.x, b.z, p.x, p.z, [cue, b])) continue;
+    const score = cut * cut / (0.3 + d1 + d2);
+    if (!best || score > best.score) best = { score, angle: Math.atan2(gz - cz, gx - cx), speed: clamp(Math.sqrt(1.3 * (d1 + d2 / cut)) + 0.6, 0.9, 3.8) };
+  }
+  return best;
+}
+function cpuPlan() {
+  const cue = pool.balls[0];
+  if (pool.hand) {
+    let pick = null;
+    for (let i = 0; i < 60; i++) {
+      const x = rand(-PW + 0.1, PW - 0.1), z = rand(-PL + 0.1, PL - 0.1), s = free(x, z, cue) && bestShot(x, z);
+      if (s && (!pick || s.score > pick.score)) pick = { ...s, x, z };
+    }
+    if (pick) { cue.x = pick.x; cue.z = pick.z; }
+    pool.hand = false;
+  }
+  let shot = pool.breaking ? { angle: Math.atan2(-PL * 0.42 - cue.z, -cue.x), speed: 4.4 } : bestShot(cue.x, cue.z);
+  if (!shot) {
+    const t = liveBalls().filter(b => b.n && legal('cpu', b.n)).sort((a, b) => Math.hypot(a.x - cue.x, a.z - cue.z) - Math.hypot(b.x - cue.x, b.z - cue.z))[0];
+    shot = { angle: Math.atan2(t.z - cue.z, t.x - cue.x), speed: 2 };
+  }
+  const wobble = { easy: 0.045, medium: 0.02, hard: 0.005 }[game.level];
+  return { angle: shot.angle + rand(-wobble, wobble), speed: shot.speed };
+}
+let cpuShot = null;
+function poolTick(dt) {
+  syncUI();
+  if (pool.mode === 'paused') return;
+  if (pool.moving) {
+    for (let t = 0; t < dt; t += 1 / 480) step(1 / 480);
+    if (liveBalls().every(b => !b.vx && !b.vz)) { pool.moving = false; settle(); }
+  } else if (pool.mode === 'playing' && !pool.two && pool.turn === 'cpu' && (pool.wait -= dt) <= 0) {
+    if (!cpuShot) { cpuShot = cpuPlan(); pool.aim = cpuShot.angle; pool.power = cpuShot.speed / 4.4; pool.wait = 0.8; }
+    else { strike(cpuShot.angle, cpuShot.speed); cpuShot = null; }
+  }
+}
+
+// ---------- Screens ----------
+function say(t) { if (pool.mode !== 'playing') return; $('toast').textContent = t; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1500); }
+function poolHud() {
+  for (const who of ['you', 'cpu']) {
+    const g = pool.group[who], left = g ? pool.balls.filter(b => !b.out && b.n && kind(b.n) === g).length : 7;
+    $(who + 'Score').textContent = g ? 7 - left : pool.tally[who];
+    trays[who].innerHTML = Array.from({ length: 7 }, (_, i) => {
+      if (!g) return '<i></i>';
+      const n = i + (g === 'solids' ? 1 : 9), col = BALLCOL[n > 8 ? n - 8 : n], gone = pool.balls[0] && pool.balls.find(b => b.n === n).out;
+      return `<i class="${gone ? 'gone' : ''}" style="background:radial-gradient(circle at 35% 28%,#fff 0 12%,transparent 30%),${n > 8 ? `linear-gradient(#fff 25%,${col} 25% 75%,#fff 75%)` : col}">${n}</i>`;
+    }).join('');
+    trays[who].hidden = false;
+    $(who + 'Pill').querySelector('span').textContent = who2(who) + (g ? ' ' + g : '');
+    $(who + 'Pill').classList.toggle('serving', pool.turn === who);
+  }
+}
+function poolMenu() {
+  const m = pool.mode;
+  $('menuLayer').hidden = m === 'playing';
+  $('pauseBtn').disabled = m !== 'playing';
+  $('restart').hidden = m !== 'paused';
+  $('hint').hidden = m !== 'playing'; $('rally').hidden = true;
+  if (m !== 'playing') $('toast').classList.remove('show');
+  if (!game.ready) return;
+  $('title').textContent = m === 'paused' ? 'Paused' : m === 'over' ? (pool.two ? `${who2(pool.winner)} wins!` : pool.winner === 'you' ? 'You win!' : 'CPU wins') : 'Lagoon 8-Ball';
+  $('message').textContent = pool.two ? 'Pick a cue each: the first set is Player 1’s, the second is Player 2’s.' : 'Pick your cue. Drag to aim, pull the power slider, tap the small ball for spin.';
+  $('play').textContent = m === 'paused' ? 'Resume' : m === 'over' ? 'Play again' : 'Play';
+  $('play').disabled = false;
+  modes.hidden = false; showRacks(true); document.querySelector('.levels').hidden = pool.two;
+  syncUI();
+}
+function poolPlay(fresh) {
+  if (fresh || pool.mode !== 'paused') { rack(); cpuShot = null; }
+  pool.mode = 'playing'; pool.wait = 0.6; poolHud(); poolMenu(); music.sync();
+}
+function poolPause() { if (pool.on && pool.mode === 'playing') { pool.mode = 'paused'; drag = null; poolMenu(); } }
+function setGame(isPool) {
+  if (isPool === pool.on) return;
+  pause(); poolPause();
+  pool.on = isPool;
+  $('hint').classList.toggle('poolhide', isPool);
+  document.querySelectorAll('[data-game]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.game === 'pool') === isPool));
+  $('toast').classList.remove('show'); $('hint').hidden = true;
+  if (isPool) { if (!pool.balls.length) rack(); poolHud(); poolMenu(); }
+  else { modes.hidden = true; showRacks(false); trays.you.hidden = trays.cpu.hidden = true; ui.hidden = true; document.querySelector('.levels').hidden = false; $('youPill').querySelector('span').textContent = 'You'; $('cpuPill').querySelector('span').textContent = 'CPU'; updateHud(); renderMenu(); }
+  window.layoutView?.();
+  music.sync();
+}
+
+// ---------- Controls ----------
+let drag = null;
+const canAct = () => pool.on && pool.mode === 'playing' && (pool.two || pool.turn === 'you') && !pool.moving;
+addEventListener('pointerdown', e => {
+  if (!canAct() || !e.isPrimary || e.target.closest?.('button, #poolUI') || !pool.toTable) return;
+  if (!pad.hidden) { pad.hidden = true; return; }
+  unlockAudio(); music.sync();
+  const p = pool.toTable(e.clientX, e.clientY), c = pool.balls[0];
+  drag = { p, prev: p, far: false, move: pool.hand && Math.hypot(p.x - c.x, p.z - c.z) < 0.17 };
+});
+addEventListener('pointermove', e => {
+  if (!drag || !canAct() || !e.isPrimary) return;
+  const p = pool.toTable(e.clientX, e.clientY), c = pool.balls[0];
+  if (drag.move) {
+    const x = clamp(p.x, -PW + PR, PW - PR), z = clamp(p.z, -PL + PR, PL - PR);
+    if (free(x, z, c) && POCKETS.every(k => Math.hypot(k.x - x, k.z - z) > 0.14)) { c.x = x; c.z = z; }
+    return;
+  }
+  if (Math.hypot(p.x - drag.p.x, p.z - drag.p.z) > 0.03) drag.far = true;
+  const turn = Math.atan2(p.z - c.z, p.x - c.x) - Math.atan2(drag.prev.z - c.z, drag.prev.x - c.x);
+  pool.aim += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.6;   // slowed for fine aim
+  drag.prev = p;
+});
+addEventListener('pointerup', e => {
+  if (!e.isPrimary || !drag) return;
+  const c = pool.balls[0];
+  if (!drag.move && !drag.far && canAct()) pool.aim = Math.atan2(drag.p.z - c.z, drag.p.x - c.x);
+  drag = null;
+});
+addEventListener('pointercancel', () => { drag = null; pool.power = 0; });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') poolPause();
+  if (!canAct()) return;
+  const turn = e.shiftKey ? 0.004 : 0.03;
+  if (e.key === 'ArrowLeft') pool.aim -= turn;
+  if (e.key === 'ArrowRight') pool.aim += turn;
+  if (e.key === 'ArrowUp') pool.power = clamp((pool.power || 0.4) + 0.05, 0.08, 1);
+  if (e.key === 'ArrowDown') pool.power = clamp((pool.power || 0.4) - 0.05, 0.08, 1);
+  if (e.key === ' ') { e.preventDefault(); strike(pool.aim, (pool.power || 0.5) * topSpeed()); }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) poolPause(); music.sync(); });
+
+// ---------- Power slider, spin pad and player choice ----------
+document.head.insertAdjacentHTML('beforeend', `<style>
+#poolUI button { position: fixed; z-index: 2; border: 1px solid #fff; touch-action: none; cursor: pointer; box-shadow: 0 4px 12px rgba(0,50,100,.4), inset 0 0 8px #fff; }
+#power { left: calc(env(safe-area-inset-left) + 4px); top: 28%; width: 30px; height: 44%; border-radius: 20px; background: rgba(255,255,255,.55); overflow: hidden; }
+#power i { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(#b6f36a, #ffd21f, #ff3b30); }
+#power b { position: relative; font: 800 11px "Open Sans", sans-serif; color: #06345c; writing-mode: vertical-rl; }
+.cb { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 35%, #bfefff); }
+.cb i { position: absolute; width: 18%; height: 18%; margin: -9%; border-radius: 50%; background: #ff2f4f; left: 50%; top: 50%; }
+#spinBtn { right: 8px; bottom: calc(env(safe-area-inset-bottom) + 44px); width: 48px; height: 48px; }
+#pad { left: calc(50% - 90px); top: calc(50% - 90px); width: 180px; height: 180px; }
+#power { border: 3px solid #fff; background: repeating-linear-gradient(transparent 0 9%, rgba(0,80,140,.35) 9% 10%), linear-gradient(90deg, #dff8ff, #fff 40%, #9fdcf5); }
+#power i { opacity: .9; border-bottom: 6px solid #fff; box-shadow: 0 3px 8px #0af; }
+#power::after { content: ""; position: absolute; left: 3px; top: 3px; bottom: 3px; width: 7px; border-radius: 9px; background: rgba(255,255,255,.65); }
+.cb { border: 3px solid #fff !important; background: radial-gradient(circle at 34% 24%, #fff 0 9%, transparent 22%), repeating-radial-gradient(circle, transparent 0 17%, rgba(0,130,200,.22) 18% 19%), radial-gradient(circle at 50% 40%, #fff 30%, #9fe6ff 75%, #35b4e6) !important; }
+.cb i { box-shadow: 0 0 0 2px #fff, 0 0 10px #ff2f4f; }
+.tray { position: fixed; z-index: 2; top: calc(env(safe-area-inset-top) + 60px); display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: rgba(255,255,255,.75); pointer-events: none; }
+.tray i { width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font: 800 8px "Open Sans", sans-serif; color: #06243f; text-shadow: 0 0 3px #fff, 0 0 3px #fff; background: rgba(0,90,150,.2); box-shadow: inset 0 -3px 4px rgba(0,30,70,.3); }
+.tray i.gone { filter: grayscale(1); opacity: .25; }
+#hint.poolhide { display: none !important; }
+.build { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.build label { display: flex; align-items: center; gap: 5px; font: 800 11px "Open Sans", sans-serif; }
+.build label { min-width: 0; }
+.build input { flex: 1; width: 0; min-width: 0; height: 28px; accent-color: #2fb80a; }
+.rackrow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 10px; }
+.rackrow button { font: 800 11px "Open Sans", sans-serif; color: #06345c; padding: 5px 3px; border-radius: 12px; border: 2px solid #fff; background: linear-gradient(#fff, #cdefff); cursor: pointer; }
+.rackrow button[aria-pressed="true"] { border-color: #2fb80a; box-shadow: 0 0 10px #6ee83a; }
+.rackrow span { display: block; height: 8px; margin: 3px 0; border-radius: 9px; box-shadow: inset 0 2px 2px #fff; }
+.rackrow u { display: flex; align-items: center; gap: 3px; text-decoration: none; font-size: 9px; text-align: left; }
+.rackrow u em { height: 4px; border-radius: 4px; background: #0a8fd0; font-style: normal; }
+@media (orientation: landscape) and (max-height: 600px) {
+  #menu { max-width: 660px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; align-content: start; }
+  #menu #message, #menu #play, #menu #restart { grid-column: 1 / -1; }
+  #menuLayer { padding-bottom: 6px; }
+}
+</style>`);
+document.body.insertAdjacentHTML('beforeend', `<div id="poolUI" hidden><button id="power" aria-label="Power: pull down, release to shoot"><i></i><b>Power</b></button>
+<button id="spinBtn" class="cb" aria-label="Cue spin"><i></i></button><button id="pad" class="cb" aria-label="Choose spin point" hidden><i></i></button></div>`);
+$('menu').querySelector('.games').insertAdjacentHTML('afterend', `<div class="games" id="modes" hidden><button class="gel" data-two="" aria-pressed="true">Vs CPU</button><button class="gel" data-two="1" aria-pressed="false">2 players</button></div>`);
+const trays = {};
+for (const who of ['you', 'cpu']) {
+  const t = trays[who] = document.createElement('div'); t.className = 'tray'; t.hidden = true;
+  t.style[who === 'you' ? 'left' : 'right'] = '8px'; document.body.append(t);
+}
+const racks = ['you', 'cpu'].map(who => {
+  const d = document.createElement('div'); d.className = 'rackrow'; d.hidden = true;
+  const own = who === 'you' ? 4 : 5, list = [0, 1, 2, 3, own], mine = CUES[own];
+  const card = c => `${c.name}<span style="background:linear-gradient(90deg,${c.col})"></span>${['power', 'aim', 'spin'].map(s => `<u>${s}<em style="width:${c[s] * 11}px"></em></u>`).join('')}`;
+  d.innerHTML = list.map(i => `<button data-cue="${i}">${card(CUES[i])}</button>`).join('') +
+    `<div class="build" hidden>${Object.entries(LIMITS).map(([s, [lo, hi]]) => `<label>${s}<input type="range" data-s="${s}" min="${lo}" max="${hi}" step="0.05" value="${mine[s]}"></label>`).join('')}<label>colour<input type="color" value="${mine.hue}"></label></div>`;
+  const buttons = d.querySelectorAll('button'), build = d.querySelector('.build');
+  const show = () => { buttons.forEach(b => b.setAttribute('aria-pressed', +b.dataset.cue === pool.cue[who])); build.hidden = pool.cue[who] !== own; };
+  buttons.forEach(b => b.addEventListener('click', () => { pool.cue[who] = +b.dataset.cue; show(); }));
+  build.addEventListener('input', e => {
+    if (e.target.dataset.s) mine[e.target.dataset.s] = +e.target.value; else { mine.hue = e.target.value; mine.col = ['#ffffff', mine.hue, '#0a2a5a']; }
+    buttons[4].innerHTML = card(mine);
+    try { localStorage.setItem('pool-cue-' + who, JSON.stringify({ power: mine.power, aim: mine.aim, spin: mine.spin, hue: mine.hue })); } catch (err) {}
+  });
+  show(); $('play').before(d); return d;
+});
+function showRacks(on) {
+  racks[0].hidden = !on; racks[1].hidden = !on || !pool.two;
+  racks[0].title = pool.two ? 'Player 1 cue' : 'Your cue'; racks[1].title = 'Player 2 cue';
+}
+const ui = $('poolUI'), power = $('power'), pad = $('pad'), modes = $('modes');
+modes.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  if (pool.two === !!b.dataset.two) return;
+  pool.two = !!b.dataset.two; pool.mode = 'menu'; cpuShot = null; rack();
+  modes.querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b));
+  poolHud(); poolMenu();
+}));
+function syncUI() {
+  ui.hidden = !(canAct() && game.ready);
+  if (ui.hidden) { pad.hidden = true; pulling = false; }
+  power.firstChild.style.height = (ui.hidden ? 0 : pool.power * 100) + '%';
+  for (const el of [$('spinBtn'), pad]) Object.assign(el.firstChild.style, { left: 50 + pool.spin.x * 34 + '%', top: 50 - pool.spin.y * 34 + '%' });
+}
+let pulling = false;
+const pull = e => { const r = power.getBoundingClientRect(), v = clamp((e.clientY - r.top) / r.height, 0, 1); pool.power = v < 0.06 ? 0 : v; };
+power.addEventListener('pointerdown', e => { if (!canAct()) return; unlockAudio(); music.sync(); pulling = true; power.setPointerCapture(e.pointerId); pull(e); });
+power.addEventListener('pointermove', e => { if (pulling) pull(e); });
+power.addEventListener('pointerup', () => { if (pulling && pool.power && canAct()) strike(pool.aim, pool.power * topSpeed()); pulling = false; });
+power.addEventListener('pointercancel', () => { pulling = false; pool.power = 0; });
+const aimSpin = e => {
+  const r = pad.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = 1 - (e.clientY - r.top) / r.height * 2;
+  const k = Math.max(1, Math.hypot(x, y) / 0.8);
+  pool.spin = { x: x / k / 0.8, y: y / k / 0.8 };
+};
+$('spinBtn').addEventListener('click', () => { pad.hidden = !pad.hidden; });
+pad.addEventListener('pointerdown', e => { pad.setPointerCapture(e.pointerId); aimSpin(e); });
+pad.addEventListener('pointermove', e => { if (e.buttons) aimSpin(e); });
+pad.addEventListener('pointerup', () => { pad.hidden = true; });
+
+// ---------- Music and sounds, all synthesised ----------
+function voice(freq, at, len, vol, type = 'sine', out = audio.destination, attack = 0.008) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), at + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  o.connect(g).connect(out); o.start(at); o.stop(at + len + 0.05);
+}
+function chime(f, len, vol, type = 'sine', delay = 0) { if (soundOn && audio) voice(f, audio.currentTime + delay, len, vol, type); }
+const music = {
+  timer: 0, bus: null, next: 0, n: 0,
+  sync() {
+    const want = pool.on && soundOn && audio && !document.hidden;
+    if (want && !this.timer) {
+      const bus = this.bus = audio.createGain(), echo = audio.createDelay(), back = audio.createGain();
+      echo.delayTime.value = 0.45; back.gain.value = 0.35;
+      bus.gain.value = 0.7; bus.connect(audio.destination); bus.connect(echo); echo.connect(back).connect(echo); back.connect(audio.destination);
+      this.noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+      const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      this.next = audio.currentTime + 0.05; this.n = 0;
+      this.timer = setInterval(() => this.run(), 80);
+    } else if (!want && this.timer) { clearInterval(this.timer); this.timer = 0; this.bus.gain.value = 0; this.bus.disconnect(); }
+  },
+  hiss(at, len, vol, type, freq, attack) {
+    const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+    s.buffer = this.noise; s.loop = true; f.type = type; f.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    s.connect(f).connect(g).connect(this.bus); s.start(at); s.stop(at + len);
+  },
+  run() {
+    const hz = m => 440 * 2 ** ((m - 69) / 12), beat = 60 / 100 / 2;   // eighth notes at 100 bpm
+    const chords = [[53, 57, 60, 64, 67], [55, 59, 62, 64, 69], [52, 55, 59, 62, 66], [57, 60, 64, 67, 71]];   // Fmaj9 G6 Em9 Am9
+    if (this.next < audio.currentTime) this.next = audio.currentTime + 0.05;
+    while (this.next < audio.currentTime + 0.25) {
+      const t = this.next, i = this.n % 8, bar = Math.floor(this.n / 8), c = chords[bar % 4];
+      if (!i) {
+        for (const m of c) for (const d of [0.997, 1.003]) voice(hz(m) * d, t, beat * 9, 0.011, 'triangle', this.bus, 0.8);
+        if (!(bar % 4)) this.hiss(t, 6, 0.035, 'lowpass', 600, 2.5);   // a wave rolling in
+      }
+      if (i === 0 || i === 3 || i === 6) voice(hz(c[0] - 12), t, 0.5, 0.09, 'sine', this.bus);
+      if (i === 0 || i === 4) voice(65, t, 0.16, 0.1, 'sine', this.bus);
+      if (i % 2) this.hiss(t, 0.07, 0.025, 'highpass', 7000, 0.005);
+      const arp = [0, 2, 4, 3, 1, 4, 2, 3][i];
+      if ((bar % 8 > 1) && i !== 5) { voice(hz(c[arp] + 12), t, 0.55, 0.035, 'sine', this.bus); voice(hz(c[arp] + 24), t, 0.18, 0.012, 'sine', this.bus); }
+      this.next += beat; this.n++;
+    }
+  },
+};
+document.querySelectorAll('[data-game]').forEach(b => b.addEventListener('click', () => { unlockAudio(); setGame(b.dataset.game === 'pool'); }));
+</script>
+
+<!-- ===================== 3D VIEW ===================== -->
+<script type="module">
+const LIBRARY = 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js';
+
+function fail(text) {
+  game.ready = false;
+  if (game.mode === 'playing') pause();
+  $('menuLayer').hidden = false;
+  $('title').textContent = 'Can’t show 3D';
+  $('message').textContent = text;
+  $('play').textContent = 'Unavailable';
+  $('play').disabled = true;
+}
+
+let THREE;
+try { THREE = await import(LIBRARY); }
+catch (e) { fail('The 3D engine didn’t download. Check your connection, then close and reopen the game.'); }
+
+if (THREE) {
+  try { startView(); }
+  catch (e) { console.error(e); fail('This browser couldn’t start 3D graphics. Close other tabs or apps, then reopen the game.'); }
+}
+
+function startView() {
+const sceneCanvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas: sceneCanvas, antialias: true, alpha: true });
+const scene = new THREE.Scene();
+const FOV = 66, TILT = 30 * Math.PI / 180, HORIZON = 0.28, SWAY = 0.15;
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
+camera.rotation.x = -TILT;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const WATER = -0.9;
+
+// ---------- Painted textures ----------
+function paint(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const fade = (g, stops) => (stops.forEach(([at, colour]) => g.addColorStop(at, colour)), g);
+const dot = (ctx, x, y, r, style) => { ctx.fillStyle = style; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+const radial = (ctx, stops, x = 64, y = 64, r = 64) => fade(ctx.createRadialGradient(x, y, 0, x, y, r), stops);
+
+const bubbleTex = paint(128, 128, ctx => {
+  dot(ctx, 64, 64, 62, radial(ctx, [[0, 'rgba(255,255,255,.03)'], [0.65, 'rgba(180,235,255,.2)'], [0.88, 'rgba(255,255,255,.85)'],
+    [0.94, 'rgba(255,165,240,.5)'], [1, 'rgba(255,255,255,0)']]));
+  ctx.fillStyle = 'rgba(255,255,255,.95)';
+  ctx.beginPath(); ctx.ellipse(45, 39, 17, 10, -0.7, 0, Math.PI * 2); ctx.fill();
+  dot(ctx, 87, 92, 5, 'rgba(255,255,255,.7)');
+});
+const glowTex = paint(128, 128, ctx => dot(ctx, 64, 64, 64, radial(ctx, [[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(210,250,255,.55)'], [1, 'rgba(255,255,255,0)']])));
+const shadowTex = paint(128, 128, ctx => dot(ctx, 64, 64, 64, radial(ctx, [[0, 'rgba(0,30,70,.75)'], [0.5, 'rgba(0,30,70,.45)'], [1, 'rgba(0,30,70,0)']])));
+
+// Reflections: a small painted sky, so glossy things have something to mirror
+const skyTex = paint(512, 256, (ctx, w, h) => {
+  ctx.fillStyle = fade(ctx.createLinearGradient(0, 0, 0, h), [
+    [0, '#0a5ec2'], [0.4, '#6fc4f7'], [0.5, '#f2fdff'], [0.56, '#7fd63a'], [0.75, '#1d9ec4'], [1, '#064a80']]);
+  ctx.fillRect(0, 0, w, h);
+  for (const [x, y, r] of [[96, 60, 34], [300, 42, 24], [430, 82, 20], [200, 96, 16]])
+    dot(ctx, x, y, r, radial(ctx, [[0.3, '#fff'], [1, 'rgba(255,255,255,0)']], x, y, r));
+});
+skyTex.mapping = THREE.EquirectangularReflectionMapping;
+let envTarget;
+function buildReflections() {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  envTarget?.dispose();
+  envTarget = pmrem.fromEquirectangular(skyTex);
+  scene.environment = envTarget.texture;
+  pmrem.dispose();
+}
+buildReflections();
+
+scene.add(new THREE.HemisphereLight(0xdff5ff, 0x3f9a2c, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 1.3);
+sun.position.set(2, 5, 3);
+scene.add(sun);
+
+const add = (object, order = 0, parent = scene) => { object.renderOrder = order; parent.add(object); return object; };
+const basic = (options) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...options });
+const flat = (w, h, material) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+  m.rotation.x = -Math.PI / 2;
+  return m;
+};
+const sprite = (map, order, options = {}) => add(new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, ...options })), order);
+
+// ---------- Moving water glints ----------
+const water = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { time: { value: 0 } },
+  vertexShader: `varying vec3 p; void main(){ p = (modelMatrix * vec4(position,1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(p,1.0); }`,
+  fragmentShader: `uniform float time; varying vec3 p;
+    void main(){
+      float a = sin(p.x*3.1 + time*1.1 + sin(p.z*2.3 + time*.7)*1.6);
+      float b = sin(p.z*4.6 - time*1.5 + sin(p.x*1.7 - time*.4)*1.8);
+      float glint = smoothstep(.62, 1.0, a*b);
+      float near = 1.0 - smoothstep(5.0, 17.0, length(p.xz));
+      gl_FragColor = vec4(.88, 1.0, 1.0, glint * .5 * near);
+    }`,
+});
+add(flat(40, 40, water), -3).position.y = WATER;
+
+// ---------- Glass table ----------
+function roundedRect(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+const slab = add(new THREE.Mesh(
+  new THREE.ExtrudeGeometry(roundedRect(TABLE_W * 2 + 0.02, TABLE_L * 2 + 0.02, 0.05),
+    { depth: 0.05, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 3 }),
+  new THREE.MeshPhysicalMaterial({ color: 0xbff4ff, emissive: 0x17b8e8, emissiveIntensity: 0.25, transparent: true, opacity: 0.65, roughness: 0.06, clearcoat: 1 })), 1);
+slab.rotation.x = -Math.PI / 2;
+slab.position.y = -0.082;
+
+const tableTex = paint(610, 1096, (ctx, w, h) => {
+  ctx.fillStyle = fade(ctx.createLinearGradient(0, 0, 0, h), [
+    [0, 'rgba(22,150,222,.9)'], [0.5, 'rgba(8,108,190,.86)'], [1, 'rgba(18,140,214,.9)']]);
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(160,240,255,.14)';
+  ctx.lineWidth = 5;
+  for (let y = 40; y < h; y += 96) {                     // water-like ripples in the glass
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 10) ctx.lineTo(x, y + Math.sin(x / 47 + y) * 14 + Math.sin(x / 19) * 4);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(w / 2 - 2, 0, 4, h);                      // centre line
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 16;
+  ctx.strokeRect(8, 8, w - 16, h - 16);                  // 2 cm edge lines
+  ctx.fillStyle = fade(ctx.createLinearGradient(0, 0, w, h * 0.45), [
+    [0, 'rgba(255,255,255,.45)'], [0.45, 'rgba(255,255,255,.08)'], [0.46, 'rgba(255,255,255,0)']]);
+  ctx.fillRect(0, 0, w, h);                              // diagonal gloss
+});
+tableTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+add(flat(TABLE_W * 2, TABLE_L * 2, basic({ map: tableTex })), 2).position.y = -0.001;
+add(flat(2.6, 4.2, basic({ map: glowTex, color: 0x63f0ff, opacity: 0.45, blending: THREE.AdditiveBlending })), -1).position.y = -0.3;
+
+// ---------- Net ----------
+const netTex = paint(512, 64, (ctx, w, h) => {
+  ctx.fillStyle = 'rgba(210,248,255,.14)'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.5;
+  for (let x = 0; x <= w; x += 9) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y <= h; y += 9) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+});
+const NET_W = TABLE_W * 2 + 0.3;
+add(new THREE.Mesh(new THREE.PlaneGeometry(NET_W, NET_H), basic({ map: netTex, side: THREE.DoubleSide })), 3).position.y = NET_H / 2;
+const white = new THREE.MeshPhysicalMaterial({ color: 0xffffff, emissive: 0x9fdcff, emissiveIntensity: 0.3, roughness: 0.1, clearcoat: 1 });
+add(new THREE.Mesh(new THREE.BoxGeometry(NET_W, 0.022, 0.012), white)).position.y = NET_H;
+for (const s of [-1, 1]) add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, NET_H + 0.04, 16), white)).position.set(s * NET_W / 2, NET_H / 2, 0);
+
+// ---------- Paddles: round blade, glossy rim and a handle ----------
+function makePaddle(colour, radius, opacity) {
+  const group = new THREE.Group();
+  const see = opacity < 1;
+  const face = new THREE.MeshPhysicalMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.22, roughness: 0.12, clearcoat: 1,
+    transparent: see, opacity, depthWrite: !see });
+  const blade = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.022, 48), face);
+  blade.rotation.x = Math.PI / 2;
+  add(blade, see ? 7 : 0, group);
+  add(new THREE.Mesh(new THREE.TorusGeometry(radius, 0.011, 12, 56), white), 0, group);
+  const grip = new THREE.MeshPhysicalMaterial({ color: 0xf4fbff, roughness: 0.15, clearcoat: 1 });
+  add(new THREE.Mesh(new THREE.CapsuleGeometry(0.024, radius * 0.7, 6, 16), grip), 0, group).position.y = -radius - radius * 0.42;
+  const shine = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.42, 24), basic({ color: 0xffffff, opacity: see ? 0.3 : 0.5 }));
+  shine.scale.set(1.35, 0.6, 1);
+  shine.position.set(-radius * 0.18, radius * 0.45, 0.014);
+  shine.rotation.z = 0.35;
+  add(shine, 8, group);
+  scene.add(group);
+  return { group, swing: 0, lean: 0 };
+}
+const paddles = { you: makePaddle(0x5fdd10, 0.14, 0.5), cpu: makePaddle(0xff7a00, 0.17, 1) };
+const cpuAura = sprite(glowTex, -1, { color: 0xffd9a0, opacity: 0.65 });
+cpuAura.scale.setScalar(0.75);
+
+// ---------- Ball, shadow and aiming aids ----------
+const BALL = 0.043;
+const orbTex = paint(256, 128, (ctx, w, h) => {
+  ctx.fillStyle = '#fffdf5'; ctx.fillRect(0, 0, w, h);
+  ctx.lineWidth = 16; ctx.strokeStyle = '#ff9d1f';
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += 8) ctx.lineTo(x, 64 + Math.sin(x / w * Math.PI * 4) * 22);
+  ctx.stroke();
+});
+const ball = add(new THREE.Mesh(new THREE.SphereGeometry(BALL, 28, 18),
+  new THREE.MeshPhysicalMaterial({ map: orbTex, emissive: 0xffffff, emissiveMap: orbTex, emissiveIntensity: 0.6, roughness: 0.05, clearcoat: 1 })));
+const halo = sprite(glowTex, 6, { opacity: 0.5 });
+halo.scale.setScalar(BALL * 4.5);
+const ballShadow = add(flat(0.15, 0.15, basic({ map: shadowTex })), 4);
+
+const ringMat = (colour, opacity) => basic({ color: colour, opacity, side: THREE.DoubleSide, depthTest: false });
+const landing = add(flat(1, 1, ringMat(0xffffff, 0.9)), 4);
+landing.geometry = new THREE.RingGeometry(0.055, 0.075, 32);
+const arrive = add(new THREE.Mesh(new THREE.RingGeometry(0.085, 0.1, 40), ringMat(0xeaff7a, 0.8)), 9);
+
+const ripples = Array.from({ length: 6 }, () => {
+  const m = add(flat(1, 1, ringMat(0xffffff, 0)), 4);
+  m.geometry = new THREE.RingGeometry(0.035, 0.05, 28);
+  return { m, life: 0 };
+});
+let nextRipple = 0;
+
+// ---------- Tropical fish ----------
+function makeFish(base, stripe, fin, size) {
+  const skin = paint(64, 128, (ctx, w, h) => {
+    ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = stripe;
+    for (const y of [30, 62, 94]) ctx.fillRect(0, y, w, 13);
+  });
+  const fish = new THREE.Group(), tail = new THREE.Group();
+  const shape = new THREE.SphereGeometry(0.5, 24, 16);
+  shape.rotateZ(Math.PI / 2);
+  const body = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ map: skin, emissive: 0xffffff, emissiveMap: skin, emissiveIntensity: 0.3, roughness: 0.2 }));
+  body.scale.set(1.45, 0.85, 0.55);
+  fish.add(body);
+  const finMat = new THREE.MeshStandardMaterial({ color: fin, emissive: fin, emissiveIntensity: 0.35, side: THREE.DoubleSide, roughness: 0.3 });
+  const triangle = (ax, ay, bx, by, cx, cy) => {
+    const s = new THREE.Shape();
+    s.moveTo(ax, ay); s.quadraticCurveTo(bx, by, cx, cy); s.quadraticCurveTo(bx * 0.6, 0, ax, ay);
+    return new THREE.Mesh(new THREE.ShapeGeometry(s), finMat);
+  };
+  const fan = triangle(0.12, 0, -0.7, 0.55, -0.55, -0.45);
+  fan.rotation.x = -0.6;
+  tail.add(fan);
+  tail.position.x = -0.66;
+  fish.add(tail, triangle(0.25, 0.32, -0.1, 0.72, -0.4, 0.3));
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    eye.position.set(0.48, 0.18, s * 0.17);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: 0x06203a }));
+    pupil.position.set(0.52, 0.2, s * 0.22);
+    fish.add(eye, pupil);
+  }
+  fish.scale.setScalar(size);
+  scene.add(fish);
+  return { fish, tail };
+}
+const school = [
+  { ...makeFish('#ff8a12', '#ffffff', '#ff6a00', 0.27), cx: -0.7, cz: -2.3, rx: 0.9, rz: 0.8, speed: 0.55, phase: 0 },
+  { ...makeFish('#ffd91f', '#1d6fd6', '#ffc400', 0.22), cx: 0.9, cz: -3.4, rx: 1.0, rz: 0.9, speed: -0.45, phase: 2 },
+  { ...makeFish('#1ea7ff', '#ffe23a', '#0f7ee0', 0.24), cx: 0.2, cz: 0.1, rx: 1.35, rz: 1.1, speed: 0.33, phase: 4 },
+];
+const leaper = { ...makeFish('#ff4fa0', '#fff3a0', '#ff2f86', 0.3), t: -3, x: 1.5, z: -3, way: 1 };
+
+// ---------- Bubbles ----------
+const drifters = Array.from({ length: calm ? 8 : 26 }, (_, i) => {
+  const b = { s: sprite(bubbleTex, -2), y: rand(WATER, 1.6), speed: rand(0.1, 0.32), phase: rand(0, 6) };
+  const far = i % 2 === 0;                                 // kept away from the playing area
+  b.x = far ? rand(-4, 4) : (i % 4 === 1 ? -1 : 1) * rand(1.35, 2.5);
+  b.z = far ? rand(-8, -3.2) : rand(-3, 0.5);
+  b.s.scale.setScalar(rand(0.08, far ? 0.45 : 0.24));
+  return b;
+});
+const sparks = Array.from({ length: 80 }, () => ({ s: sprite(bubbleTex, 5), life: 0, max: 1, vx: 0, vy: 0, vz: 0, size: 0 }));
+let nextSpark = 0;
+function spark(x, y, z, speed, size, life) {
+  const p = sparks[nextSpark = (nextSpark + 1) % sparks.length];
+  p.s.position.set(x, y, z);
+  p.vx = rand(-speed, speed); p.vy = rand(0, speed); p.vz = rand(-speed, speed);
+  p.life = p.max = life * rand(0.7, 1.2);
+  p.size = size * rand(0.5, 1.3);
+}
+const burst = (count, x, y, z, speed, size, life) => { for (let i = 0; i < count; i++) spark(x, y, z, speed, size, life); };
+
+// ---------- Painted backdrop: sky, hills, lagoon ----------
+function seeded(n) { return () => (n = (n * 16807) % 2147483647) / 2147483647; }
+function paintBackdrop(w, h, horizon, ratio) {
+  const c = $('bg');
+  c.width = w * ratio; c.height = h * ratio;
+  const ctx = c.getContext('2d');
+  ctx.scale(ratio, ratio);
+  const r = seeded(7);
+  const down = (y0, y1, stops) => fade(ctx.createLinearGradient(0, y0, 0, y1), stops);
+
+  ctx.fillStyle = down(0, horizon, [[0, '#0755b8'], [0.45, '#1f8fe6'], [0.8, '#7fd2fb'], [1, '#e8fcff']]);
+  ctx.fillRect(0, 0, w, horizon + 1);
+
+  for (const [at, colour] of [[0.34, '110,255,205'], [0.5, '160,235,255']]) {     // aurora ribbons
+    for (let i = 7; i > 0; i--) {
+      ctx.strokeStyle = `rgba(${colour},.05)`; ctx.lineWidth = i * 7;
+      ctx.beginPath(); ctx.moveTo(-30, horizon * (at + 0.14));
+      ctx.bezierCurveTo(w * 0.25, horizon * (at - 0.22), w * 0.6, horizon * (at + 0.26), w + 30, horizon * (at - 0.16));
+      ctx.stroke();
+    }
+  }
+
+  const sx = w * 0.8, sy = horizon * 0.46, glow = Math.min(w, h) * 0.34;          // sun and lens flare
+  dot(ctx, sx, sy, glow, radial(ctx, [[0, '#fff'], [0.12, 'rgba(255,255,240,.95)'], [0.3, 'rgba(255,250,200,.3)'], [1, 'rgba(255,255,255,0)']], sx, sy, glow));
+  for (const [t, size, colour] of [[0.35, 14, '255,255,255'], [0.55, 26, '130,255,210'], [0.8, 9, '255,190,240'], [1.1, 34, '150,220,255']])
+    dot(ctx, sx + (w * 0.3 - sx) * t, sy + (horizon * 1.2 - sy) * t, size, `rgba(${colour},.2)`);
+
+  const k = Math.min(h, w * 1.6);                                                 // hill height scale
+  const hill = (points, colours) => {
+    ctx.beginPath(); ctx.moveTo(points[0], horizon + 2); ctx.lineTo(points[0], horizon - points[1] * k);
+    for (let i = 2; i < points.length; i += 6)
+      ctx.bezierCurveTo(points[i], horizon - points[i + 1] * k, points[i + 2], horizon - points[i + 3] * k, points[i + 4], horizon - points[i + 5] * k);
+    ctx.lineTo(points[points.length - 2], horizon + 2); ctx.closePath();
+    ctx.fillStyle = down(horizon - 0.12 * k, horizon, colours);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245,255,200,.75)'; ctx.lineWidth = 2; ctx.stroke();
+  };
+  hill([0, 0.06, w * 0.2, 0.13, w * 0.4, 0.015, w * 0.6, 0.065, w * 0.75, 0.1, w * 0.9, 0.08, w, 0.05], [[0, '#a5ecc0'], [1, '#3ea878']]);
+  hill([0, 0.085, w * 0.18, 0.115, w * 0.38, 0.01, w * 0.66, 0], [[0, '#c9fa45'], [0.45, '#5cc41a'], [1, '#238016']]);
+  hill([w * 0.46, 0, w * 0.66, 0.018, w * 0.8, 0.082, w, 0.064], [[0, '#d3fb55'], [0.5, '#66c91d'], [1, '#2a8a18']]);
+  for (let i = 0; i < 70; i++) {                                                  // daisies
+    const x = i % 2 ? r() * w * 0.34 : w * (0.72 + r() * 0.28);
+    dot(ctx, x, horizon - r() * k * 0.025 - 3, 1.3 + r(), i % 3 ? '#fff' : '#ffe94a');
+  }
+
+  ctx.fillStyle = down(horizon, h, [[0, '#c8f6ff'], [0.07, '#4bd3ee'], [0.45, '#1291d2'], [1, '#054089']]);
+  ctx.fillRect(0, horizon, w, h - horizon);
+  for (let i = 0; i < 220; i++) {                                                 // glints
+    const t = r() * r(), y = horizon + 3 + t * (h - horizon);
+    const x = i % 3 ? r() * w : sx + (r() - 0.5) * (30 + t * w * 0.5);
+    ctx.fillStyle = `rgba(255,255,255,${(1 - t) * 0.5 + 0.06})`;
+    ctx.beginPath(); ctx.ellipse(x, y, 3 + t * 22, 0.8 + t * 1.2, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  for (let i = 0; i < 14; i++) {                                                  // bokeh
+    const x = r() * w, y = r() * h, size = 8 + r() * 28;
+    dot(ctx, x, y, size, radial(ctx, [[0, 'rgba(255,255,255,.04)'], [0.85, 'rgba(255,255,255,.18)'], [1, 'rgba(255,255,255,0)']], x, y, size));
+  }
+
+  const clouds = $('clouds'), ch = Math.max(1, Math.round(horizon));
+  clouds.width = w * 2 * ratio; clouds.height = ch * ratio;
+  clouds.style.height = ch + 'px';
+  const cc = clouds.getContext('2d');
+  cc.scale(ratio, ratio);
+  const puff = seeded(23);
+  for (const [fx, fy, size] of [[0.14, 0.52, 0.95], [0.52, 0.3, 0.6], [0.9, 0.7, 0.75], [0.38, 0.68, 0.45]]) {
+    const blobs = Array.from({ length: 16 }, (_, i) => [(puff() - 0.5) * 120 * size, -puff() * 22 * size * (i % 3), (13 + puff() * 20) * size]);
+    for (const copy of [0, w]) for (const [dx, dy, rad] of blobs) {
+      const x = fx * w + copy + dx, y = fy * horizon + dy;
+      dot(cc, x, y, rad, fade(cc.createRadialGradient(x, y - rad * 0.35, 0, x, y, rad),
+        [[0, 'rgba(255,255,255,.92)'], [0.6, 'rgba(245,253,255,.55)'], [1, 'rgba(225,245,255,0)']]));
+    }
+  }
+}
+
+// ===================== LAGOON 8-BALL VIEW =====================
+function makePoolView() {
+const ps = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
+ps.environment = scene.environment;
+ps.add(new THREE.HemisphereLight(0xeaffff, 0x2fc4c0, 1.1));
+const light = new THREE.DirectionalLight(0xffffff, 1.6); light.position.set(-2, 4, 1); ps.add(light);
+const put = (o, order = 0, y) => { o.renderOrder = order; if (y !== undefined) o.position.y = y; ps.add(o); return o; };
+const gloss = (color, more = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.05, clearcoat: 1, ...more });
+
+// Lagoon inside the glass: deep water with drifting caustics
+const caustic = paint(512, 1024, (c, w, h) => {
+  c.fillStyle = fade(c.createLinearGradient(0, 0, w, h), [[0, '#38e0d6'], [0.5, '#0a9fd8'], [1, '#0668b8']]); c.fillRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(220,255,250,.28)'; c.lineWidth = 4;
+  for (let i = 0; i < 260; i++) { c.beginPath(); c.ellipse(Math.random() * w, Math.random() * h, 18 + Math.random() * 30, 10 + Math.random() * 18, Math.random() * 3, 0, 6.3); c.stroke(); }
+});
+caustic.wrapS = caustic.wrapT = THREE.MirroredRepeatWrapping;
+put(flat(PW * 2 + 0.15, PL * 2 + 0.15, basic({ map: caustic, opacity: 0.93 })), -5, -0.3).position.set(-0.075, -0.3, -0.075);
+put(flat(3.2, 4.4, basic({ map: shadowTex, opacity: 0.55 })), -6, -0.34);
+const fishes = [['#ff8a12', '#fff'], ['#ffd91f', '#1d6fd6'], ['#ff4fa0', '#fff3a0'], ['#1ea7ff', '#ffe23a'], ['#ff5a2a', '#111'], ['#9be62a', '#fff'], ['#b06bff', '#aef']]
+  .map(([a, b], i) => { const f = makeFish(a, b, a, 0.13 + (i % 3) * 0.025); ps.add(f.fish);
+    return { ...f, rx: 0.18 + (i % 4) * 0.09, rz: 0.3 + (i % 3) * 0.22, cz: (i - 3) * 0.2, speed: (i % 2 ? -1 : 1) * (0.3 + i * 0.04), phase: i * 1.7 }; });
+
+// Glass playing surface with a diagonal shine
+const sheen = paint(512, 1024, (c, w, h) => {
+  c.fillStyle = 'rgba(190,255,245,.12)'; c.fillRect(0, 0, w, h);
+  for (const [a, b, o] of [[0.05, 0.22, 0.34], [0.27, 0.31, 0.22], [0.68, 0.74, 0.14]]) {
+    c.fillStyle = `rgba(255,255,255,${o})`; c.beginPath(); c.moveTo(0, h * (a + 0.2)); c.lineTo(w, h * a); c.lineTo(w, h * b); c.lineTo(0, h * (b + 0.2)); c.fill();
+  }
+  c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, h * 0.75); c.lineTo(w, h * 0.75); c.stroke();
+});
+put(flat(PW * 2, PL * 2, basic({ map: sheen })), 1, 0);
+
+// Chrome-white rim, aqua gel cushions, and pockets ringed like porthole bubbles
+const frame3 = roundedRect(PW * 2 + 0.3, PL * 2 + 0.3, 0.17);
+frame3.holes.push(roundedRect(PW * 2 + 0.07, PL * 2 + 0.07, 0.07));
+const rim = put(new THREE.Mesh(new THREE.ExtrudeGeometry(frame3, { depth: 0.09, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 4 }),
+  gloss(0xf2fdff, { metalness: 0.25, emissive: 0x6fdcff, emissiveIntensity: 0.12 })), 0, -0.05);
+rim.rotation.x = -Math.PI / 2;
+const gel = gloss(0x35f0c8, { transparent: true, opacity: 0.75, emissive: 0x08b89a, emissiveIntensity: 0.4 });
+const bar = (len, x, z, turn) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, len, 6, 16), gel);
+  m.rotation.x = Math.PI / 2; if (turn) m.rotation.z = Math.PI / 2; m.position.set(x, 0.03, z); put(m, 3); };
+for (const s of [-1, 1]) { bar(PW * 2 - 0.24, 0, s * (PL + 0.026), true); for (const z of [-1, 1]) bar(PL - 0.24, s * (PW + 0.026), z * PL / 2); }
+for (const p of POCKETS) {
+  const hole = put(flat(1, 1, basic({ color: 0x032a52, opacity: 0.92 })), 2); hole.geometry = new THREE.CircleGeometry(0.082, 32); hole.position.set(p.x, 0.07, p.z);
+  const ring = put(new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.017, 12, 40), gloss(0x8fe9ff, { metalness: 0.6, emissive: 0x1aa6e0, emissiveIntensity: 0.3 })), 4);
+  ring.rotation.x = Math.PI / 2; ring.position.set(p.x, 0.075, p.z);
+}
+
+// Aero balls: every number carries its own little scene
+const COL = ['#fff', '#ffc800', '#0b78ff', '#ff3b30', '#8b3fe8', '#ff7a00', '#17b53a', '#b8124f'];
+const MOTIF = ['pearl', 'sun', 'wave', 'bubble', 'aurora', 'fish', 'leaf', 'daisy'];
+function motif(c, name, x, y) {
+  c.save(); c.translate(x, y); c.fillStyle = c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 4;
+  if (name === 'sun') for (let a = 0; a < 8; a++) { c.rotate(Math.PI / 4); c.fillRect(30, -2, 18, 4); }
+  if (name === 'wave') for (const d of [-36, 36]) { c.beginPath(); for (let i = -40; i <= 40; i += 4) c.lineTo(i, d + Math.sin(i / 9) * 6); c.stroke(); }
+  if (name === 'bubble') for (const [bx, by, r] of [[-40, 14, 11], [40, -18, 14], [34, 30, 6]]) { c.beginPath(); c.arc(bx, by, r, 0, 6.3); c.stroke(); dot(c, bx - r / 3, by - r / 3, r / 4, '#fff'); }
+  if (name === 'aurora') for (const [d, col] of [[-34, '#7dffd0'], [34, '#9fe8ff']]) { c.strokeStyle = col; c.lineWidth = 9; c.beginPath(); c.moveTo(-50, d); c.bezierCurveTo(-15, d - 28, 15, d + 28, 50, d); c.stroke(); }
+  if (name === 'fish') for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 40, s * 14, 12, 7, 0, 0, 6.3); c.moveTo(s * 50, s * 14); c.lineTo(s * 60, s * 14 - 8); c.lineTo(s * 60, s * 14 + 8); c.fill(); }
+  if (name === 'leaf') for (const s of [-1, 1]) { c.fillStyle = '#d6ff5c'; c.beginPath(); c.ellipse(s * 38, -s * 16, 16, 7, -0.7, 0, 6.3); c.fill(); }
+  if (name === 'daisy') for (const s of [-1, 1]) { for (let a = 0; a < 6; a++) dot(c, s * 40 + Math.cos(a) * 9, Math.sin(a) * 9, 6, '#fff'); dot(c, s * 40, 0, 5, '#ffe23a'); }
+  c.restore();
+}
+const meshes = Array.from({ length: 16 }, (_, n) => {
+  const tex = paint(512, 256, (c, w, h) => {
+    const col = n === 8 ? '#07121f' : COL[n > 8 ? n - 8 : n];
+    c.fillStyle = n > 8 ? '#f6feff' : col; c.fillRect(0, 0, w, h);
+    if (n > 8) { c.fillStyle = col; c.fillRect(0, 56, w, 144); }
+    c.fillStyle = fade(c.createLinearGradient(0, 0, 0, h), [[0, 'rgba(255,255,255,.45)'], [0.45, 'rgba(255,255,255,0)'], [1, 'rgba(120,255,240,.4)']]); c.fillRect(0, 0, w, h);
+    if (!n) { for (const [d, k] of [[90, '#8ff0ff'], [130, '#c9ff9a'], [170, '#ffc2ec']]) { c.strokeStyle = k; c.lineWidth = 12; c.beginPath(); for (let x = 0; x <= w; x += 8) c.lineTo(x, d + Math.sin(x / w * 12.57) * 28); c.stroke(); } return; }
+    for (const x of [128, 384]) {
+      motif(c, n === 8 ? 'aurora' : MOTIF[n % 8], x, 128);
+      dot(c, x, 128, 31, '#fff'); c.fillStyle = '#06243f'; c.font = '800 36px "Open Sans",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n, x, 130);
+    }
+  });
+  const m = put(new THREE.Mesh(new THREE.SphereGeometry(PR, 40, 28), gloss(0xffffff, { map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.28 })), 6);
+  const shade = put(flat(PR * 3.2, PR * 3.2, basic({ map: shadowTex, opacity: 0.6 })), 5);
+  return { m, shade };
+});
+
+// Aiming guide and a glass cue
+const line = color => put(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color, transparent: true, depthTest: false })), 10);
+const aimLine = line(0xffffff), nextLine = line(0xfff36a);
+const ringAt = color => { const m = put(flat(1, 1, basic({ color, side: THREE.DoubleSide, depthTest: false })), 10); m.geometry = new THREE.RingGeometry(PR * 0.82, PR, 32); return m; };
+const ghost = ringAt(0xffffff), hand = ringAt(0xd8ff4a);
+const cue = new THREE.Group(), shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.022, 1.1, 20), gloss(0x9ff4ff, { transparent: true, opacity: 0.82, emissive: 0x1fb6e8, emissiveIntensity: 0.35 }));
+const skins = {}, skinFor = q => skins[q.col] ??= paint(64, 512, (c, w, h) => {
+  c.fillStyle = fade(c.createLinearGradient(0, 0, 0, h), [[0, q.col[0]], [0.55, q.col[1]], [1, q.col[2]]]); c.fillRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 5;
+  for (let y = h * 0.55; y < h - 50; y += 34) { c.beginPath(); for (let x = 0; x <= w; x += 4) c.lineTo(x, y + Math.sin(x / w * 12.57) * 9); c.stroke(); }
+  c.fillStyle = '#fff'; c.fillRect(0, 10, w, 22); c.fillRect(0, h - 30, w, 12); c.fillRect(0, h * 0.5, w, 8);
+  c.fillStyle = '#0a4f8c'; c.fillRect(0, 0, w, 10);
+});
+shaft.material.color.set(0xffffff); shaft.material.opacity = 0.97; shaft.material.emissive.set(0xffffff); shaft.material.emissiveMap = shaft.material.map = skinFor(CUES[0]);
+shaft.rotation.z = -Math.PI / 2; shaft.position.x = -0.55; cue.add(shaft); put(cue, 9);
+const bubbles = Array.from({ length: calm ? 10 : 34 }, (_, i) => { const s = put(new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, transparent: true, depthWrite: false })), i % 3 ? -4 : 11);
+  const inside = i % 3 > 0; s.scale.setScalar(inside ? rand(0.025, 0.07) : rand(0.06, 0.18));
+  return { s, inside, x: inside ? rand(-PW, PW) : (i % 2 ? 1 : -1) * rand(0.85, 1.4), z: rand(-PL, PL), y: rand(0, 1), v: rand(0.08, 0.25) }; });
+
+// Beach: sky, sea, sand, palms and a beach ball, painted behind the glass
+function beach(w, h, ratio) {
+  const c = $('bg'); c.width = w * ratio; c.height = h * ratio;
+  const x = c.getContext('2d'); x.scale(ratio, ratio);
+  const sky = h * 0.17, shore = h * 0.34, down = (a, b, s) => fade(x.createLinearGradient(0, a, 0, b), s);
+  x.fillStyle = down(0, sky, [[0, '#0668d0'], [0.7, '#5cc8fa'], [1, '#e9fdff']]); x.fillRect(0, 0, w, sky);
+  x.fillStyle = down(sky, shore, [[0, '#0772c4'], [0.6, '#17c6d6'], [1, '#9ffbe8']]); x.fillRect(0, sky, w, h - sky);
+  x.fillStyle = down(shore, h, [[0, '#fff4c4'], [1, '#f0c96c']]);
+  x.beginPath(); x.moveTo(0, shore); x.bezierCurveTo(w * 0.3, shore - 34, w * 0.7, shore + 34, w, shore - 8); x.lineTo(w, h); x.lineTo(0, h); x.fill();
+  x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 9; x.beginPath(); x.moveTo(0, shore); x.bezierCurveTo(w * 0.3, shore - 34, w * 0.7, shore + 34, w, shore - 8); x.stroke();
+  for (let i = 0; i < 900; i++) dot(x, Math.random() * w, shore + 20 + Math.random() * (h - shore), Math.random() * 1.4, i % 3 ? '#ffffff99' : '#d9a54a88');
+  for (let i = 0; i < 90; i++) dot(x, Math.random() * w, sky + 4 + Math.random() * (shore - sky - 30), Math.random() * 2, '#ffffffcc');
+  const sx = w * 0.72, sy = sky * 0.55;
+  dot(x, sx, sy, 90, radial(x, [[0, '#fff'], [0.18, '#fffbe0'], [1, 'rgba(255,255,255,0)']], sx, sy, 90));
+  for (const [t, r, k] of [[0.5, 16, '150,255,220'], [1, 30, '255,190,240'], [1.7, 44, '170,225,255']]) dot(x, sx - w * 0.2 * t, sy + h * 0.14 * t, r, `rgba(${k},.22)`);
+  for (const side of [0, 1]) {
+    x.save(); x.translate(side ? w : 0, shore + 30); x.scale(side ? -1 : 1, 1);
+    x.lineCap = 'round'; x.strokeStyle = '#9a6a2c'; x.lineWidth = 15; x.beginPath(); x.moveTo(-8, 30); x.quadraticCurveTo(0, -shore * 0.4, w * 0.11, -shore * 0.72); x.stroke();
+    x.translate(w * 0.11, -shore * 0.72);
+    for (const a of [-2.7, -1.9, -1.1, -0.3, 0.45, 2.9]) {
+      const l = Math.min(130, w * 0.27), ex = Math.cos(a) * l, ey = Math.sin(a) * l * 0.7 + 26;
+      x.fillStyle = down(-60, 50, [[0, '#c6ff3e'], [1, '#129a3c']]);
+      x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(ex * 0.6, ey - 70, ex, ey); x.quadraticCurveTo(ex * 0.4, ey - 26, 0, 0); x.fill();
+    }
+    x.restore();
+  }
+  const bx = w * 0.12, by = h * 0.93, br = Math.min(36, w * 0.09);
+  ['#ff3b5c', '#fff', '#ffd21f', '#fff', '#12a8ff', '#fff'].forEach((k, i) => { x.fillStyle = k; x.beginPath(); x.moveTo(bx, by); x.arc(bx, by, br, i * 1.047, (i + 1) * 1.047); x.fill(); });
+  dot(x, bx, by, br, radial(x, [[0, '#ffffffcc'], [0.5, '#ffffff00'], [1, '#00306066']], bx - br * 0.3, by - br * 0.4, br * 1.5));
+  $('clouds').style.height = '0px';
+}
+
+const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -PR), hit = new THREE.Vector3();
+pool.toTable = (px, py) => { ray.setFromCamera({ x: px / innerWidth * 2 - 1, y: 1 - py / innerHeight * 2 }, cam); ray.ray.intersectPlane(ground, hit); return { x: hit.x, z: hit.z }; };
+function size(w, h, ratio) {
+  cam.aspect = w / h; cam.updateProjectionMatrix();
+  const tilt = 1.12, wide = w > h, top = 1 - 2 * ($('hud').offsetHeight + 30) / h, bottom = -1 + 2 * 20 / h, v = new THREE.Vector3();
+  for (let d = 3; d < 14; d += 0.1) {
+    cam.position.set(wide ? d * Math.cos(tilt) : 0, d * Math.sin(tilt), wide ? 0 : d * Math.cos(tilt)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+    if ([-1, 1].every(i => [-1, 1].every(k => { v.set(i * (PW + 0.17), 0.08, k * (PL + 0.17)).project(cam); return Math.abs(v.x) < 0.81 && v.y < top && v.y > bottom; }))) break;
+  }
+  beach(w, h, ratio);
+}
+const set = (l, a, b, y = PR) => { const p = l.geometry.attributes.position; p.setXYZ(0, a.x, y, a.z); p.setXYZ(1, b.x, y, b.z); p.needsUpdate = true; };
+let t = 0;
+function draw(dt) {
+  poolTick(dt);
+  if (pool.mode !== 'paused') t += dt;
+  ps.environment = scene.environment;
+  if (!calm) caustic.offset.set(Math.sin(t * 0.2) * 0.04, t * 0.012);
+  pool.balls.forEach(b => {
+    const o = meshes[b.n]; o.m.visible = o.shade.visible = !b.out;
+    if (!o.m.userData.set || (!pool.moving && pool.breaking)) { o.m.rotation.set(-Math.PI / 2 + 0.3, 0, 0); o.m.userData.set = true; }
+    const v = Math.hypot(b.vx, b.vz);
+    if (v && pool.mode !== 'paused') o.m.rotateOnWorldAxis(new THREE.Vector3(b.vz / v, 0, -b.vx / v), v * dt / PR);
+    o.m.position.set(b.x, PR, b.z); o.shade.position.set(b.x + 0.015, 0.004, b.z + 0.015);
+  });
+  for (const f of fishes) {
+    const a = f.phase + t * f.speed, way = Math.sign(f.speed);
+    f.fish.position.set(Math.cos(a) * f.rx, -0.17 + Math.sin(a * 2) * 0.03, f.cz + Math.sin(a) * f.rz);
+    f.fish.rotation.y = Math.atan2(-Math.cos(a) * f.rz * way, -Math.sin(a) * f.rx * way);
+    f.tail.rotation.y = Math.sin(t * 8 + f.phase) * 0.5;
+  }
+  for (const b of bubbles) {
+    b.y = (b.y + b.v * dt) % 1;
+    b.s.position.set(b.x + Math.sin(t + b.z * 5) * 0.03, b.inside ? -0.28 + b.y * 0.24 : b.y * 0.9, b.z);
+    b.s.material.opacity = Math.sin(b.y * Math.PI) * 0.85;
+  }
+  const c = pool.balls[0], aiming = pool.mode === 'playing' && !pool.moving && !c.out && (pool.two || pool.turn === 'you' || cpuShot);
+  aimLine.visible = ghost.visible = cue.visible = !!aiming;
+  nextLine.visible = false;
+  hand.visible = canAct() && pool.hand;
+  if (hand.visible) { hand.position.set(c.x, 0.01, c.z); hand.scale.setScalar(1.8 + Math.sin(t * 5) * 0.2); }
+  if (aiming) {
+    const dx = Math.cos(pool.aim), dz = Math.sin(pool.aim);
+    let reach = Math.min(dx ? (Math.sign(dx) * (PW - PR) - c.x) / dx : 9, dz ? (Math.sign(dz) * (PL - PR) - c.z) / dz : 9), struck = null;
+    for (const b of liveBalls()) if (b.n) {
+      const along = (b.x - c.x) * dx + (b.z - c.z) * dz, off = Math.abs((b.x - c.x) * dz - (b.z - c.z) * dx);
+      if (along > 0 && off < PR * 2) { const d = along - Math.sqrt(4 * PR * PR - off * off); if (d < reach) { reach = d; struck = b; } }
+    }
+    reach = Math.max(0, reach);
+    const g = { x: c.x + dx * reach, z: c.z + dz * reach };
+    set(aimLine, c, g); ghost.position.set(g.x, PR, g.z);
+    ghost.material.color.set(struck && !legal(pool.turn, struck.n) ? 0xff5470 : 0xffffff);
+    if (struck && !(game.level === 'hard' && !pool.two && pool.turn === 'you')) {
+      nextLine.visible = true;
+      set(nextLine, struck, { x: struck.x + (struck.x - g.x) * 3 * CUES[pool.cue[pool.turn]].aim, z: struck.z + (struck.z - g.z) * 3 * CUES[pool.cue[pool.turn]].aim });
+    }
+    const back = PR + 0.025 + pool.power * 0.28;
+    shaft.material.map = shaft.material.emissiveMap = skinFor(CUES[pool.cue[pool.turn]]);
+    cue.position.set(c.x - dx * back, PR + 0.035, c.z - dz * back); cue.rotation.y = -pool.aim;
+  }
+  renderer.render(ps, cam);
+}
+return { size, draw };
+}
+
+// ---------- Camera: your eyes, just behind your paddle ----------
+let across = 1, painted = '';
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (!w || !h) return;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);   // sharper than 2 wastes battery
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(w, h, false);
+
+  const t = Math.tan(FOV * Math.PI / 360), aspect = w / h;
+  const nearPaddle = 0.25 * Math.sin(TILT) + PLANE * Math.cos(TILT);
+  const distance = Math.max(3.9, 0.86 / (t * aspect) + nearPaddle);   // whole playing width stays on screen
+  camera.aspect = aspect;
+  camera.position.set(camera.position.x, distance * Math.sin(TILT), distance * Math.cos(TILT));
+  camera.updateProjectionMatrix();
+  const shift = (1 - 2 * HORIZON) - Math.tan(TILT) / t;       // puts the horizon where the painting has it
+  camera.projectionMatrix.elements[9] = -shift;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  across = (distance - nearPaddle) * t * aspect / (1 - SWAY);
+  if (pool.on) { painted = ''; poolView.size(w, h, ratio); return; }
+
+  const size = `${w}x${h}x${ratio}`;
+  if (size !== painted) { painted = size; paintBackdrop(w, h, h * HORIZON, ratio); }
+}
+// Finger position across the screen -> paddle position, so the paddle stays under your thumb
+game.toCourtX = clientX => ((clientX / window.innerWidth) * 2 - 1) * across;
+
+// ---------- Animate ----------
+let time = 0, last = performance.now(), trail = 0;
+
+function handle(e) {
+  if (e.type === 'hit') {
+    paddles[e.who].swing = 1;
+    burst(e.power > 0.7 ? 18 : 8, e.x, e.y, e.z, e.power > 0.7 ? 1.3 : 0.7, 0.07, 0.45);
+  }
+  if (e.type === 'bounce') {
+    const rp = ripples[nextRipple = (nextRipple + 1) % ripples.length];
+    rp.m.position.set(e.x, 0.003, e.z);
+    rp.life = 1;
+  }
+  if (e.type === 'point') burst(30, e.x, Math.max(e.y, -0.2), e.z, 1.2, 0.13, 0.9);
+}
+
+function frame(now) {
+  const dt = Math.max(0, Math.min((now - last) / 1000, 1 / 20));
+  last = now;
+  if (pool.on) { poolView.draw(dt); return; }
+  tick(dt);
+  game.events.splice(0).forEach(handle);
+  const moving = game.mode !== 'paused';
+  if (moving) time += dt;
+  water.uniforms.time.value = calm ? 0 : time;
+
+  const b = game.ball;
+  camera.position.x += (game.you.x * SWAY - camera.position.x) * Math.min(1, dt * 10);
+
+  for (const who of ['you', 'cpu']) {
+    const p = paddles[who], at = game[who], s = side(who);
+    p.swing = Math.max(0, p.swing - dt * 4.5);
+    const push = Math.sin(p.swing * Math.PI);
+    const lean = clamp((at.x - p.group.position.x) * -5, -0.5, 0.5);
+    p.lean += (lean - p.lean) * Math.min(1, dt * 12);
+    const bob = who === 'cpu' && !calm ? Math.sin(time * 2.2) * 0.012 : 0;
+    p.group.position.set(at.x, at.y + bob, s * (PLANE + 0.03 - push * 0.16));
+    // the paddle turns a little to face across the table as it moves wide
+    p.group.rotation.set(-s * push * 0.55, s * at.x * 0.35, p.lean - at.x * 0.45);
+  }
+  cpuAura.position.copy(paddles.cpu.group.position);
+  cpuAura.position.z -= 0.05;
+
+  ball.position.set(b.x, b.y, b.z);
+  halo.position.copy(ball.position);
+  const overTable = Math.abs(b.x) <= TABLE_W && Math.abs(b.z) <= TABLE_L;
+  ballShadow.position.set(b.x, overTable ? 0.002 : WATER + 0.01, b.z);
+  ballShadow.material.opacity = overTable ? clamp(1 - b.y * 0.8, 0.35, 1) : 0.25;
+  if (moving && b.live) {
+    ball.rotation.x += b.vz * dt * 6;
+    ball.rotation.z -= (b.vx + b.ax) * dt * 6;
+    if ((trail += dt) > 0.028) { trail = 0; spark(b.x, b.y, b.z, 0.05, Math.abs(b.ax) > 0.2 || b.power > 0.5 ? 0.07 : 0.045, 0.24); }
+  }
+
+  const guess = b.live && game.predict, forYou = guess && b.last === 'cpu' && game.mode === 'playing';
+  landing.visible = !!(forYou && guess.bounce && !b.landed && !b.serve && game.level !== 'hard');
+  if (landing.visible) landing.position.set(guess.bounce.x, 0.004, guess.bounce.z);
+  arrive.visible = !!(forYou && !b.passed && game.level !== 'hard');
+  if (arrive.visible) {
+    arrive.position.set(guess.x, guess.y, PLANE);
+    arrive.material.opacity = game.level === 'easy' ? 0.9 : 0.45;
+  }
+
+  for (const rp of ripples) {
+    if (moving) rp.life = Math.max(0, rp.life - dt * 2.6);
+    rp.m.material.opacity = rp.life * 0.9;
+    rp.m.scale.setScalar(1 + (1 - rp.life) * 3);
+  }
+
+  for (const f of school) {
+    const a = f.phase + time * f.speed, way = Math.sign(f.speed);
+    f.fish.position.set(f.cx + Math.cos(a) * f.rx, WATER + 0.12 + Math.sin(a * 3) * 0.06, f.cz + Math.sin(a) * f.rz);
+    f.fish.rotation.y = Math.atan2(-Math.cos(a) * f.rz * way, -Math.sin(a) * f.rx * way);
+    f.tail.rotation.y = Math.sin(time * 8 + f.phase) * 0.5;
+  }
+  if (moving && !calm) leaper.t += dt;                     // now and then a fish leaps
+  const u = leaper.t / 1.2;
+  leaper.fish.visible = u >= 0 && u <= 1;
+  if (leaper.fish.visible) {
+    leaper.fish.position.set(leaper.x + leaper.way * (u - 0.5) * 1.3, WATER + Math.sin(u * Math.PI) * 1.05, leaper.z);
+    leaper.fish.rotation.set(0, leaper.way > 0 ? 0 : Math.PI, Math.cos(u * Math.PI) * 1.1);
+  }
+  if (u > 1) {
+    burst(10, leaper.fish.position.x, WATER, leaper.z, 0.8, 0.14, 0.6);
+    Object.assign(leaper, { t: -rand(4, 9), x: (Math.random() < 0.5 ? -1 : 1) * rand(0.8, 1.9), z: -rand(2.3, 4), way: Math.random() < 0.5 ? -1 : 1 });
+  }
+
+  for (const d of drifters) {
+    if (moving) d.y += d.speed * dt * (calm ? 0.3 : 1);
+    if (d.y > 1.8) d.y = WATER;
+    d.s.position.set(d.x + Math.sin(time * 1.2 + d.phase) * 0.07, d.y, d.z);
+    d.s.material.opacity = clamp(Math.min(1.8 - d.y, d.y - WATER) * 1.6, 0, 0.85);
+  }
+  for (const p of sparks) {
+    if (moving) p.life -= dt;
+    p.s.visible = p.life > 0;
+    if (!p.s.visible || !moving) continue;
+    p.s.position.x += p.vx * dt; p.s.position.y += p.vy * dt; p.s.position.z += p.vz * dt;
+    p.s.material.opacity = p.life / p.max;
+    p.s.scale.setScalar(p.size * (0.6 + (1 - p.life / p.max) * 0.6));
+  }
+
+  $('rally').hidden = !(game.mode === 'playing' && b.live && game.rally >= 4);
+  if (!$('rally').hidden) $('rally').textContent = `Rally ${game.rally}`;
+
+  renderer.render(scene, camera);
+}
+
+sceneCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); });
+sceneCanvas.addEventListener('webglcontextrestored', () => buildReflections());
+window.addEventListener('resize', layout);
+const poolView = makePoolView();
+window.layoutView = layout;
+
+layout();
+frame(performance.now());
+renderer.setAnimationLoop(frame);
+game.ready = true;
+pool.on ? poolMenu() : renderMenu();
+}
+</script>
+<!-- ===================== ROCK STAGE ===================== -->
+<style>
+#band{position:fixed;inset:0;z-index:20;background:#070b2e;color:#fff;touch-action:none}
+#band canvas{position:absolute;inset:0;width:100%;height:100%}
+#bTop{position:absolute;z-index:2;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);display:flex;justify-content:space-between;gap:6px}
+#bTop button,#bSet button{padding:8px 14px;font-size:14px}
+#bSet{position:absolute;z-index:3;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 56px);max-height:76%;overflow:auto;touch-action:pan-y;border-radius:22px;padding:14px;color:var(--ink);display:grid;gap:9px}
+#bSet input{font:inherit;font-size:16px;width:100%;min-width:0;padding:9px 12px;border-radius:12px;border:1px solid #4aa8d8}
+.bRow{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.bRow input{flex:1}
+#bPlayer{position:absolute;z-index:2;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 56px);width:min(280px,74vw)}
+#bPlayer iframe{display:block;width:100%;height:158px;border:0;border-radius:14px}
+#bSync{position:absolute;z-index:2;right:8px;top:calc(env(safe-area-inset-top) + 222px);display:grid;gap:6px}
+#bSync button{padding:7px 12px;font-size:12px}
+#bSet.glass{background:linear-gradient(165deg,rgba(255,255,255,.34),rgba(140,210,255,.14) 46%,rgba(255,255,255,.06) 50%,rgba(120,230,255,.24));color:#fff;text-shadow:0 1px 3px #001a44;border:1px solid rgba(255,255,255,.65);-webkit-backdrop-filter:blur(18px) saturate(1.9);backdrop-filter:blur(18px) saturate(1.9);box-shadow:0 14px 40px #0008,inset 0 2px 1px #fffc,inset 0 -14px 30px rgba(90,220,255,.35)}
+#bSet input{background:rgba(255,255,255,.2);color:#fff;border-color:#fff9;box-shadow:inset 0 2px 8px #0016}
+#bSet input::placeholder{color:#e3f4ff}
+#band .gel{background:linear-gradient(180deg,rgba(190,235,255,.7),rgba(40,165,230,.42) 49%,rgba(0,100,180,.5) 50%,rgba(70,210,255,.65));border-color:#fffa;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#band .gel.green{background:linear-gradient(180deg,rgba(215,255,160,.85),rgba(85,190,20,.65) 49%,rgba(45,140,0,.72) 50%,rgba(130,220,40,.85))}
+#bPlayer{padding:5px;border-radius:18px;background:#ffffff2e;box-shadow:inset 0 1px 1px #fff,0 8px 24px #0007}
+</style>
+<div id="band" hidden>
+  <canvas id="bCv" aria-label="Bass stage"></canvas>
+  <div id="bTop"><button class="gel" id="bExit">Back</button><button class="gel" id="bSongs">Songs</button></div>
+  <div id="bPlayer"></div>
+  <div id="bSync" hidden><button class="gel green" id="bTap">Tap on the beat</button><button class="gel" data-n="-0.03">Notes earlier</button><button class="gel" data-n="0.03">Notes later</button></div>
+  <div id="bSet" class="glass">
+    <b>Load a song</b>
+    <div class="bRow"><input id="bLink" placeholder="Paste a YouTube or Spotify link"><button class="gel" id="bLoad">Load</button></div>
+    <div class="bRow"><input id="bName" placeholder="Song and artist"><button class="gel" id="bFind">Find BPM</button></div>
+    <div class="bRow">BPM <input id="bBpm" type="number" inputmode="decimal" value="120"><button class="gel" id="bHalf">½</button><button class="gel" id="bDbl">×2</button><button class="gel" id="bTempo">Tap tempo</button></div>
+    <label>Or use an audio file (best timing)<input id="bFile" type="file" accept="audio/*"></label>
+    <div class="bRow" id="bLv"><button class="gel" data-l="0">Easy</button><button class="gel green" data-l="1">Medium</button><button class="gel" data-l="2">Hard</button></div>
+    <button class="gel green" id="bGo">Start playing</button>
+    <p id="bMsg" role="status">No song? Start playing uses a built-in groove.</p>
+  </div>
+</div>
+<script>
+(() => {
+const q = id => document.getElementById(id), root = q('band'), cv = q('bCv'), g = cv.getContext('2d');
+const COL = ['#5cf06a','#ff4f7b','#ffe14a','#38d6ff'], STR = 'EADG';
+let W, H, ac, src = 'demo', yt, sp, spPos = 0, spAt = 0, spOn = false, buf, node, t0 = 0, onsets = null;
+let notes = [], on = false, level = 1, bpm = 120, phase = 0, score, combo, best, hits, total, flash = [0,0,0,0], word = '', wordT = 0, taps = [], step = 0, held = {};
+const msg = t => q('bMsg').textContent = t;
+const audio2 = () => { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); return ac; };
+
+/* ---- song clock, in seconds ---- */
+let ytT = 0, ytAt = 0;
+function now() {
+  const p = performance.now();
+  if (src === 'yt') {
+    if (!yt?.getCurrentTime) return 0;
+    const t = yt.getCurrentTime(), playing = yt.getPlayerState() === 1;
+    if (t !== ytT || !playing) { ytT = t; ytAt = p; }
+    return ytT + Math.min(.3, (p - ytAt) / 1000);
+  }
+  if (src === 'sp') return spPos + (spOn ? (p - spAt) / 1000 : 0);
+  return ac ? ac.currentTime - t0 : 0;
+}
+const playing = () => src === 'yt' ? yt?.getPlayerState?.() === 1 : src === 'sp' ? spOn : ac?.state === 'running';
+
+/* ---- loading ---- */
+const script = (url, fail) => { const s = document.createElement('script'); s.src = url; s.onerror = () => { s.remove(); fail?.(); }; document.head.append(s); return s; };
+let jn = 0;
+const jsonp = url => new Promise((ok, no) => {
+  const n = '_dz' + jn++, end = () => { clearTimeout(tm); window[n] = () => {}; s.remove(); };
+  const tm = setTimeout(() => { end(); no(); }, 8000);
+  window[n] = d => { end(); ok(d); };
+  const s = script(url + (url.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + n, () => { end(); no(); });
+});
+const clean = t => t.replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/official|music video|lyrics?|audio|remaster(ed)?|\bHD\b|\|.*$/gi, ' ').replace(/\s+-\s+/g, ' ').replace(/\s+/g, ' ').trim();
+let findId = 0;
+async function findBpm() {
+  const term = q('bName').value.trim(), id = ++findId;
+  if (!term) return msg('Type the song and artist first.');
+  if (src === 'file') return msg('This file’s tempo was already set from its sound.');
+  msg('Setting the tempo…');
+  try {
+    let r = await jsonp('https://api.deezer.com/search?limit=6&q=' + encodeURIComponent(term));
+    const short = term.split(' ').slice(0, 3).join(' ');
+    if (!r.data?.length && short !== term) r = await jsonp('https://api.deezer.com/search?limit=6&q=' + encodeURIComponent(short));
+    for (const x of r.data || []) {
+      const d = await jsonp('https://api.deezer.com/track/' + x.id);
+      if (id !== findId) return;
+      if (d.bpm > 0) { q('bBpm').value = Math.round(d.bpm * 10) / 10; return msg(`Tempo set from ${d.title} by ${d.artist.name}: ${q('bBpm').value} BPM. Wrong song or feels off? Edit the name, or use ½, ×2 or Tap tempo.`); }
+    }
+    msg('No tempo listed for that song. Type the BPM or use Tap tempo.');
+  } catch (e) { msg('Couldn’t reach Deezer. Type the BPM or use Tap tempo.'); }
+}
+function named(t) { if (t) { q('bName').value = clean(t); findBpm(); } }
+function clearPlayer() {
+  stop(); try { yt?.destroy?.(); sp?.destroy?.(); } catch (e) {}
+  yt = sp = null; spPos = 0; spOn = false; q('bPlayer').innerHTML = '<div></div>'; q('bSync').hidden = true;
+}
+function load() {
+  const link = q('bLink').value.trim();
+  const y = link.match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/)([\w-]{11})/), s = link.match(/(?:track[\/:])(\w{22})/);
+  if (!y && !s) return msg('Paste a YouTube video link or a Spotify track link (the long open.spotify.com/track/… kind).');
+  clearPlayer(); buf = onsets = null; q('bName').value = ''; phase = 0; msg('Loading the player…');
+  const el = q('bPlayer').firstChild;
+  if (y) {
+    src = 'yt';
+    const make = () => yt = new YT.Player(el, { videoId: y[1], playerVars: { playsinline: 1, rel: 0 }, events: {
+      onReady: e => named(e.target.getVideoData().title),
+      onError: () => msg('This video can’t be played outside YouTube. Try another upload of the song.') } });
+    if (window.YT?.Player) make(); else { window.onYouTubeIframeAPIReady = make; script('https://www.youtube.com/iframe_api', () => msg('YouTube didn’t load. Check your connection.')); }
+  } else {
+    src = 'sp';
+    const make = api => api.createController(el, { uri: 'spotify:track:' + s[1], height: 152 }, c => {
+      sp = c; c.addListener('playback_update', e => { spPos = e.data.position / 1000; spAt = performance.now(); spOn = !e.data.isPaused && !e.data.isBuffering; });
+    });
+    if (window.spApi) make(window.spApi); else { window.onSpotifyIframeApiReady = a => make(window.spApi = a); script('https://open.spotify.com/embed/iframe-api/v1'); }
+    fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/track/' + s[1])).then(r => r.json()).then(d => named(d.title)).catch(() => msg('Type the song and artist, then Find BPM.'));
+  }
+}
+async function loadFile() {
+  const f = q('bFile').files[0]; if (!f) return;
+  clearPlayer(); msg('Listening to your file…');
+  try {
+    buf = await audio2().decodeAudioData(await f.arrayBuffer());
+    const d = buf.getChannelData(0), n = 1024, env = [];
+    for (let i = 0; i + n < d.length; i += n) { let e = 0; for (let j = i; j < i + n; j += 4) e += d[j] * d[j]; env.push(Math.sqrt(e)); }
+    const rise = env.map((v, i) => Math.max(0, v - (env[i - 1] || 0))), dt = n / buf.sampleRate;
+    onsets = [];
+    for (let i = 1; i < rise.length - 1; i++) {
+      const a = rise.slice(Math.max(0, i - 20), i + 20), m = a.reduce((x, y) => x + y, 0) / a.length;
+      if (rise[i] > m * 1.8 + .004 && rise[i] >= rise[i - 1] && rise[i] >= rise[i + 1]) onsets.push({ t: i * dt, s: rise[i] });
+    }
+    src = 'file'; q('bName').value = clean(f.name.replace(/\.\w+$/, ''));
+    const auto = tempoOf(rise, dt); q('bBpm').value = auto;
+    const b = 60 / auto, fit = o => onsets.reduce((a, n) => a + n.s * Math.cos(2 * Math.PI * (n.t - o) / b), 0);
+    phase = 0; for (let o = 0; o < b; o += b / 32) if (fit(o) > fit(phase)) phase = o;
+    msg(`Tempo set automatically: ${auto} BPM. If it feels half or double speed, use ½ or ×2.`);
+  } catch (e) { buf = onsets = null; src = 'demo'; msg('That file couldn’t be read. Try an MP3 or M4A.'); }
+}
+
+/* tempo from the audio: find the spacing at which the hits repeat best */
+function tempoOf(rise, dt) {
+  const m = rise.reduce((a, b) => a + b, 0) / rise.length, x = rise.map(v => v - m);
+  const ac1 = L => { let s = 0; for (let i = L; i < x.length; i++) s += x[i] * x[i - L]; return s / (x.length - L); };
+  const lo = Math.floor(60 / 185 / dt), hi = Math.ceil(60 / 65 / dt), v = [];
+  for (let L = lo - 1; L <= hi + 1; L++) v[L] = ac1(L);
+  let top = lo, bs = -Infinity;
+  for (let L = lo; L <= hi; L++) { const w = Math.exp(-.5 * Math.log2(60 / (L * dt) / 120) ** 2), sc = (v[L] + .5 * (v[L - 1] + v[L + 1])) * w; if (sc > bs) { bs = sc; top = L; } }
+  // measure over a longer stretch for a finer figure
+  let far = top * 8, fs = -Infinity;
+  for (let L = top * 8 - 8; L <= top * 8 + 8; L++) { const c = ac1(L); if (c > fs) { fs = c; far = L; } }
+  return Math.round(60 / (far / 8 * dt));
+}
+
+/* ---- chart ---- */
+function chart(len) {
+  const beat = 60 / bpm, gap = [2, 1, .5][level];
+  let h = 7; for (const c of q('bName').value) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const rnd = () => (h = (h * 1664525 + 1013904223) >>> 0) / 4294967296;
+  let lane = 1, times = [];
+  if (onsets) { let last = -9; for (const o of onsets) if (o.t > 1.5 && o.t - last >= beat * gap * .9) times.push(last = o.t); }
+  else for (let t = phase + Math.ceil((2 - phase) / beat) * beat; t < len; t += beat * gap) if (level < 2 || rnd() < .75) times.push(t);
+  notes = times.map((t, i) => { lane = Math.max(0, Math.min(3, lane + Math.floor(rnd() * 3) - 1)); const next = times[i + 1] ?? len; return { t, l: lane, d: rnd() < .12 ? Math.min(beat * 2, (next - t) * .8) : 0 }; });
+}
+function start() {
+  audio2(); bpm = +q('bBpm').value;
+  if (!(bpm >= 40 && bpm <= 260)) return msg('BPM needs to be between 40 and 260.');
+  stop(); score = combo = best = hits = total = 0; held = {};
+  let len = 90;
+  if (src === 'yt') { len = yt?.getDuration?.() || 600; if (yt?.getPlayerState?.() !== 5) yt?.seekTo?.(0); }
+  else if (src === 'sp') { len = 600; sp?.seek(0); }
+  else {
+    if (src === 'file') { len = buf.duration; node = ac.createBufferSource(); node.buffer = buf; node.connect(ac.destination); node.start(ac.currentTime + 1); t0 = ac.currentTime + 1; }
+    else { phase = 0; t0 = ac.currentTime + .5; step = 0; }
+  }
+  chart(len); on = true; q('bSet').hidden = true;
+  const linked = src === 'yt' || src === 'sp';
+  q('bSync').hidden = !linked; q('bPlayer').hidden = !linked;
+  word = linked ? 'Press play, then tap on the beat' : ''; wordT = 4;
+}
+function stop() { on = false; try { node?.stop(); } catch (e) {} node = null; }
+function menu() { stop(); if (src === 'yt') yt?.pauseVideo?.(); if (spOn) sp?.togglePlay(); q('bSet').hidden = false; q('bPlayer').hidden = false; q('bSync').hidden = true; }
+
+/* built-in groove */
+function blip(f, t, d, type, v) { const o = ac.createOscillator(), a = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); a.gain.setValueAtTime(v, t); a.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(a).connect(ac.destination); o.start(t); o.stop(t + d); }
+function groove() {
+  const half = 30 / bpm;
+  while (step * half < now() + .2 && step * half < 90) {
+    const t = t0 + step * half;
+    if (step % 4 === 0) blip(110, t, .18, 'sine', .5);
+    if (step % 4 === 2) blip(190, t, .09, 'square', .12);
+    blip([55, 55, 65.4, 73.4][(step >> 3) % 4] * 2, t, half * .8, 'triangle', .16);
+    blip(7000, t, .02, 'square', .025); step++;
+  }
+}
+
+/* ---- play ---- */
+const TOP = () => H * (src === 'yt' || src === 'sp' ? .43 : .2), HIT = () => H * .74;
+const laneX = (l, k) => W / 2 + (l - 1.5) * W * (.09 + .13 * k);
+const say = t => { word = t; wordT = .5; };
+function press(l, id) {
+  if (!on) return;
+  flash[l] = 1;
+  const t = now(), n = notes.find(n => n.l === l && !n.done && Math.abs(n.t - t) < .15);
+  blip([82.4, 110, 146.8, 196][l], ac.currentTime, .3, 'triangle', n ? .25 : .08);
+  if (!n) { combo = 0; return say('Miss'); }
+  const good = Math.abs(n.t - t) < .07;
+  n.done = 1; hits++; total++; combo++; best = Math.max(best, combo);
+  score += (good ? 100 : 60) * Math.min(4, 1 + Math.floor(combo / 10));
+  say(good ? 'Perfect' : 'Good'); if (n.d) held[id] = n;
+}
+
+/* ---- drawing ---- */
+const sky = Array.from({ length: 26 }, (_, i) => ({ x: i / 26 + Math.random() * .02, w: .04 + Math.random() * .06, h: .06 + Math.random() * .2, c: COL[i % 4], s: Math.random() * 99 | 0 }));
+function ell(x, y, rx, ry, fill) { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }
+function box(x, y, w, h, r, fill) { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); }
+function lin(y0, y1, ...c) { const l = g.createLinearGradient(0, y0, 0, y1); c.forEach((v, i) => l.addColorStop(i / (c.length - 1), v)); return l; }
+function city(time) {
+  const hz = H * .55;
+  g.fillStyle = lin(0, H, '#050830', '#31157a', '#c62f9e', '#0b1248'); g.fillRect(0, 0, W, H);
+  ell(W * .83, H * .17, 30, 30, '#d9fbff');
+  for (const b of sky) {
+    const x = b.x * W, w = b.w * W, h = b.h * H;
+    g.fillStyle = '#0c1244'; g.fillRect(x, hz - h, w, h);
+    g.fillStyle = b.c;
+    for (let y = hz - h + 6, r = 0; y < hz - 6; y += 11, r++) for (let i = 0; i < w / 9 - 1; i++) if ((r * 7 + i * 5 + b.s) % 6 < 2) g.fillRect(x + 4 + i * 9, y, 4, 5);
+    g.globalAlpha = .22; g.fillRect(x, hz + 4, w, h * .5 * (.8 + .2 * Math.sin(time + b.s))); g.globalAlpha = 1;
+  }
+  for (let i = 0; i < 12; i++) { const r = 5 + i % 5 * 4, x = (i * .137 % 1) * W, y = H - ((time * (12 + i * 3) + i * 97) % H); g.strokeStyle = '#bff4ff55'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); ell(x - r / 3, y - r / 3, r / 4, r / 4, '#ffffff88'); }
+}
+function bass() {
+  const s = Math.min(W / 360, H / 700), y = HIT();
+  g.save(); g.translate(W / 2, y); g.scale(s, s);
+  const body = new Path2D('M-32 -62 C-100 -92 -150 -40 -128 12 C-108 42 -108 62 -136 92 C-182 160 -110 232 0 232 C110 232 182 160 136 92 C108 62 108 42 128 12 C150 -40 100 -92 32 -62 Z');
+  const sun = g.createRadialGradient(0, 80, 20, 0, 80, 190);
+  [[0, '#ffc45a'], [.5, '#d8721f'], [.82, '#6e2208'], [1, '#240802']].forEach(a => sun.addColorStop(...a));
+  g.shadowColor = '#38d6ff'; g.shadowBlur = 28; g.fillStyle = sun; g.fill(body); g.shadowBlur = 0;
+  g.lineWidth = 5; g.strokeStyle = '#f7e6bd'; g.stroke(body);
+  box(34, 50, 88, 112, 30, '#f4ecd8cc');                    // pickguard
+  box(72, 104, 52, 64, 9, '#e9e1cc');                       // control panel
+  for (let i = 0; i < 3; i++) box(78 + i * 14, 112, 8, 17, 3, '#181818');
+  ell(87, 150, 9, 9, '#222'); ell(110, 150, 9, 9, '#222');
+  for (const py of [46, 108]) { box(-58, py, 116, 25, 4, lin(py, py + 25, '#fff', '#8b98a8', '#eef')); box(-50, py + 6, 100, 13, 3, '#171717'); }
+  box(-35, 155, 70, 12, 3, '#3a1a08');                      // bridge
+  g.strokeStyle = '#dfe8f2'; g.lineWidth = 6; g.beginPath(); g.moveTo(-36, 176); g.lineTo(-10, 226); g.lineTo(10, 226); g.lineTo(36, 176); g.closePath(); g.stroke();
+  g.restore();
+  g.fillStyle = '#ffffff33'; g.beginPath(); g.ellipse(W / 2 - 80 * s, y + 20 * s, 24 * s, 55 * s, .6, 0, 7); g.fill();
+}
+let last = 0;
+function frame(p) {
+  if (root.hidden) return;
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (p - last) / 1000); last = p;
+  if (on && src === 'demo') groove();
+  const t = on ? now() : 0, top = TOP(), hit = HIT(), ahead = 2, Y = k => top + (hit - top) * k;
+  city(p / 1000); bass();
+  // neck
+  const edge = (k, side) => W / 2 + side * W * (.18 + .26 * k);
+  g.fillStyle = lin(top, hit, '#8fdcff1f', '#bfeaff4d'); g.beginPath(); g.moveTo(edge(0, -1), top); g.lineTo(edge(0, 1), top); g.lineTo(edge(1, 1), hit + 30); g.lineTo(edge(1, -1), hit + 30); g.fill(); g.strokeStyle = '#ffffffaa'; g.lineWidth = 2; g.stroke();
+  g.fillStyle = '#ffffff17'; g.beginPath(); g.moveTo(edge(0, -1), top); g.lineTo(edge(0, -.2), top); g.lineTo(edge(1, -.6), hit + 30); g.lineTo(edge(1, -1), hit + 30); g.fill();
+  const beat = 60 / bpm;
+  for (let b = Math.ceil((t - phase) / beat); on; b++) { const k = 1 - (phase + b * beat - t) / ahead; if (k < 0) break; g.fillStyle = '#cfe0f0aa'; g.fillRect(edge(k, -1), Y(k), edge(k, 1) - edge(k, -1), 1 + 2 * k); }
+  for (let l = 0; l < 4; l++) { g.strokeStyle = flash[l] > .2 ? COL[l] : '#e8eef6'; g.lineWidth = 4 - l * .7; g.beginPath(); g.moveTo(laneX(l, 0), top); g.lineTo(laneX(l, 1), hit); g.lineTo(W / 2 + (l - 1.5) * 24, H); g.stroke(); }
+  for (const n of notes) {
+    if (!on) break;
+    const hold = Object.values(held).includes(n);
+    if (!n.done && t - n.t > .16) { n.done = 2; total++; combo = 0; say('Miss'); }
+    const k = 1 - (n.t - t) / ahead, k2 = 1 - (n.t + n.d - t) / ahead;
+    if (k < 0 || (n.done === 2) || (n.done && !hold)) continue;
+    const kk = Math.min(1, k);
+    if (n.d && k2 < 1) { g.strokeStyle = COL[n.l] + 'aa'; g.lineWidth = 9; g.beginPath(); g.moveTo(laneX(n.l, Math.max(0, k2)), Y(Math.max(0, k2))); g.lineTo(laneX(n.l, kk), Y(kk)); g.stroke(); }
+    if (hold) { score += Math.round(dt * 100); if (k2 >= 1) for (const id in held) if (held[id] === n) delete held[id]; continue; }
+    const r = W * (.018 + .034 * k); ell(laneX(n.l, k), Y(k), r, r * .62, COL[n.l]); ell(laneX(n.l, k), Y(k) - r * .22, r * .65, r * .25, '#ffffffcc');
+  }
+  g.textAlign = 'center'; g.font = '800 16px "Open Sans",sans-serif';
+  for (let l = 0; l < 4; l++) { const x = laneX(l, 1), r = W * .075; flash[l] = Math.max(0, flash[l] - dt * 5); ell(x, hit, r + 3 + flash[l] * 8, r + 3 + flash[l] * 8, '#ffffffdd'); g.globalAlpha = .7 + .3 * flash[l]; ell(x, hit, r, r, COL[l]); ell(x, hit + r * .55, r * .6, r * .25, '#ffffff66'); g.globalAlpha = 1; ell(x, hit - r * .45, r * .65, r * .32, '#ffffffbb'); g.fillStyle = '#06204a'; g.fillText(STR[l], x, hit + 8); }
+  if (on) {
+    box(6, H - 62, W - 12, 34, 17, '#06184a88'); box(14, H - 60, W - 28, 13, 7, '#ffffff38'); g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(`Score ${score}`, 12, H - 40); g.textAlign = 'right'; g.fillText(`Streak ${combo}  x${Math.min(4, 1 + Math.floor(combo / 10))}`, W - 12, H - 40);
+    g.textAlign = 'center'; if ((wordT -= dt) > 0) g.fillText(word, W / 2, hit - W * .14);
+    const end = src === 'file' ? buf.duration : src === 'demo' ? 91 : src === 'yt' && yt?.getPlayerState?.() === 0 ? 0 : Infinity;
+    if (t > end || (src === 'yt' && end === 0)) { menu(); msg(`Song over. Score ${score}, ${hits} of ${total} notes, best streak ${best}.`); }
+  }
+}
+function size() { const d = Math.min(2, devicePixelRatio || 1); W = root.clientWidth; H = root.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
+
+/* ---- controls ---- */
+cv.addEventListener('pointerdown', e => { e.preventDefault(); if (e.clientY > H * .62) press(Math.max(0, Math.min(3, Math.round((e.clientX - laneX(0, 1)) / (laneX(1, 1) - laneX(0, 1))))), e.pointerId); });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => delete held[e.pointerId]);
+addEventListener('keydown', e => { if (root.hidden) return; e.stopImmediatePropagation(); const l = 'dfjk'.indexOf(e.key); if (l >= 0 && !e.repeat) press(l, e.key); }, true);
+addEventListener('keyup', e => delete held[e.key]);
+addEventListener('resize', () => !root.hidden && size());
+document.addEventListener('visibilitychange', () => { if (document.hidden && !root.hidden) menu(); });
+q('bandBtn').onclick = () => { window.pause?.(); window.setGame?.(false); root.hidden = false; size(); requestAnimationFrame(frame); };
+q('bExit').onclick = () => { menu(); clearPlayer(); buf = onsets = null; src = 'demo'; root.hidden = true; };
+q('bSongs').onclick = menu; q('bLoad').onclick = load; q('bFind').onclick = findBpm; q('bFile').onchange = loadFile; q('bGo').onclick = start;
+q('bHalf').onclick = () => q('bBpm').value = +q('bBpm').value / 2;
+q('bDbl').onclick = () => q('bBpm').value = +q('bBpm').value * 2;
+q('bTempo').onclick = () => { const p = performance.now(); if (p - taps.at(-1) > 2000) taps = []; taps.push(p); taps = taps.slice(-8); if (taps.length > 3) q('bBpm').value = Math.round(60000 * (taps.length - 1) / (p - taps[0])); else msg('Keep tapping in time…'); };
+q('bTap').onclick = () => { if (!playing()) return say('Start the music first'); const b = 60 / bpm; phase = now() % b; chart(yt?.getDuration?.() || 600); const t = now(); notes = notes.filter(n => n.t > t + .5); say('Synced'); };
+document.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { phase += +x.dataset.n; for (const n of notes) n.t += +x.dataset.n; });
+q('bLv').onclick = e => { const l = e.target.dataset.l; if (l === undefined) return; level = +l; for (const b of q('bLv').children) b.classList.toggle('green', b === e.target); };
+})();
+</script>
+</body>
+</html>
